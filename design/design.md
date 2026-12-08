@@ -330,12 +330,16 @@ Squircle: `corner-shape: squircle` where supported (Chrome 139+); otherwise plai
 
 ### 6.3 Breakpoints (size classes, not devices)
 
+The shell is a three-pane music app, matching Apple Music on macOS:
+
 | Width | Layout |
 | --- | --- |
-| `< 480` | 2-column grid, 3-item bottom tab bar |
-| `480–743` | 2–3 column grid, tab bar |
-| `744–1023` | 3-column grid, tab bar |
-| `≥ 1024` | 4–5 column grid, sidebar rail (optional) |
+| `< 768` | Single pane; sidebar collapses, now-playing pane hidden |
+| `768–1279` | Sidebar (232 px) + track list |
+| `≥ 1280` | Sidebar (232 px) + track list + now-playing (340 px) |
+
+Panes are fixed-width rails; the track list absorbs all remaining space. The
+play bar is always present and spans the full width below the panes.
 
 Decisions follow **available space**, never device model or orientation.
 
@@ -356,11 +360,14 @@ the bottom safe inset.
 
 | Property | Value |
 | --- | --- |
-| Mini player height | 64 px + bottom safe inset |
-| Mini cover | 44 × 44 px, radius 10 px |
-| Progress track | 3 px, radius pill; expands to 5 px on hover |
-| Grid cover | 1:1, radius 16 px (12 px when nested in a 20 px card) |
-| Grid gap | 12 px mobile, 16 px desktop |
+| Play bar height | 72 px + bottom safe inset |
+| Play bar cover | 44 × 44 px, radius 8 px |
+| Progress track | 4 px, radius pill, no hover expansion |
+| Sidebar width | 232 px |
+| Now-playing width | 340 px |
+| Now-playing cover | Square, max 292 px, radius 16 px, `0 18px 44px` shadow |
+| Track row height | 44 px (28 px padding block + 40 px artwork) |
+| Track list padding | 24 px inline |
 
 ---
 

@@ -25,6 +25,11 @@ export interface Song {
   coverUrl: string;
   src: string;
   addedAt: number;
+  year?: number;
+  trackNumber?: number;
+  totalTracks?: number;
+  genre?: string;
+  bitrate?: number;
 }
 
 export interface SongDetail extends Song {

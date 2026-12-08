@@ -35,8 +35,11 @@ token, or a Tailwind class that resolves to one.
 
 | Component | Governing section |
 | --- | --- |
-| `components/Player.tsx` | §2.4 player motion, §6.5 player geometry, §7.8 mini player |
-| `components/SongGrid.tsx` | §2.3 cascade, §6.5 grid geometry, §7.5 skeletons |
+| `components/shell/Sidebar.tsx` | §6.3 three-pane, §7.3 row states |
+| `components/shell/TrackList.tsx` | §6.5 row geometry, §7.3 states, §6.3 sort/search |
+| `components/shell/NowPlaying.tsx` | §2.4 player motion, §5.4 type usage |
+| `components/shell/PlayBar.tsx` | §6.5 play bar geometry, §8 keyboard |
+| `components/shell/AddMusicSheet.tsx` | §7.6 sheets, §7.4 in-place loading |
 | `components/DownloadPanel.tsx` | §7.3 states, §7.4 in-place loading, §4.5 status colour |
 | `components/UploadPanel.tsx` | §7.8 upload panel, §7.3 states |
 | `components/Modals.tsx` | §7.6 sheets, §7.2 button roles |
@@ -62,10 +65,13 @@ token, or a Tailwind class that resolves to one.
 Lumen is a cinema wall: large 3D poster parallax and a focus engine dominate.
 OTO Music is a listening surface, so:
 
-- **No 3D parallax** on covers. Idle motion is at most a 24 s 1→1.03 scale, off
-  under Reduce Motion.
-- **No focus engine**; pointer hover is a +6% brightness lift, not a tilt.
-- **Grids are 2/3/4–5 columns** (music libraries are scanned, not browsed like
-  films), not Lumen's 3/4/5/6 tvOS poster wall.
-- The player bar is the one permanently glass surface; everything else uses
-  elevated opaque surfaces so artwork stays the only vivid element.
+- **No 3D parallax** on artwork, and no focus engine; pointer hover is a colour
+  shift, not a tilt.
+- **Dense track rows instead of a poster grid.** Apple Music on macOS is a
+  three-pane document UI: 232 px sidebar, a 44 px-per-row table, and a 340 px
+  now-playing rail. A grid is used only for album artwork inside the rail.
+- The play bar is the one permanently glass surface; the three panes use opaque
+  elevated surfaces so the artwork stays the only vivid element.
+- **No lyrics pane.** Lumen has no lyrics source and neither do we, so the right
+  pane carries artwork plus metadata rather than promising lyrics and failing.
+- Playback never animates layout. Track changes cross-fade the title only.

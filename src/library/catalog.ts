@@ -59,6 +59,10 @@ export async function scanLibrary(): Promise<SongDetail[]> {
         sampleRate: meta.format.sampleRate,
         codec: meta.format.codec,
         hasCover: cover.exists || Boolean(meta.common.picture?.length),
+        year: meta.common.year,
+        trackNumber: meta.common.track?.no ?? undefined,
+        totalTracks: meta.common.track?.of ?? undefined,
+        genre: meta.common.genre?.[0],
       });
     } catch {
       out.push({
@@ -84,7 +88,21 @@ export function regenerateCatalog(): Promise<LibraryCatalog> {
   if (generating) return generating;
   generating = (async () => {
     const details = await scanLibrary();
-    const songs: Song[] = details.map(({ sizeBytes, bitrate, sampleRate, codec, hasCover, filename, ...song }) => song);
+    const songs: Song[] = details.map((d) => ({
+      id: d.id,
+      title: d.title,
+      artist: d.artist,
+      album: d.album,
+      duration: d.duration,
+      coverUrl: d.coverUrl,
+      src: d.src,
+      addedAt: d.addedAt,
+      year: d.year,
+      trackNumber: d.trackNumber,
+      totalTracks: d.totalTracks,
+      genre: d.genre,
+      bitrate: d.bitrate,
+    }));
     const catalog: LibraryCatalog = { generatedAt: Date.now(), songs };
     await fs.mkdir(CACHE_DIR, { recursive: true });
     await fs.writeFile(CATALOG_FILE, `${JSON.stringify(catalog, null, 2)}\n`);

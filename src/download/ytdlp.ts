@@ -12,6 +12,7 @@ export interface YtDlpResult {
   trackNumber?: number;
   releaseYear?: string;
   genre?: string;
+  duration?: number;
   /** Absolute path of the produced file inside the staging dir. */
   filePath: string;
   /** Absolute path of the produced thumbnail, if any. */
@@ -129,6 +130,7 @@ export async function downloadTrack(
     trackNumber: Number(info.track_number ?? info.playlist_index ?? 0) || undefined,
     releaseYear: (info.release_year ? String(info.release_year) : uploadDate.slice(0, 4)) || undefined,
     genre: info.genre ? String(info.genre) : undefined,
+    duration: info.duration ? Math.round(Number(info.duration)) : undefined,
     filePath,
     coverPath: hasJpg ? jpgPath : undefined,
   };

@@ -10,10 +10,12 @@ Flask `retro-walkman-music` app as a Next.js (App Router) + Tailwind application
 | Download | YouTube / Spotify URL or `Artist - Title` text, resolved through `yt-dlp` |
 | Duplicate guard | Case/punctuation-insensitive match before anything is downloaded |
 | Tagging | ID3 title/artist/album/track/year/genre + embedded artwork |
-| Metadata | iTunes → Deezer → MusicBrainz, merged with gap-filling and scoring |
+| Metadata | iTunes → Deezer → MusicBrainz (+ Cover Art Archive), scored on title, artist and duration, cached for 24 h |
 | Library | Server-side catalog scan, per-track edit, delete, enrich |
 | Upload | Bring your own audio + optional cover |
-| Player | Persistent mini player with seek, prev/next, shuffle |
+| Player | Floating play bar: seek, prev/next, repeat, volume |
+| Layout | Three-pane Apple Music shell: sidebar, track table, now-playing rail |
+| Playlists | Name → song-id map stored beside the catalog |
 | Auth | Token for every write endpoint; cookie issued from `?key=` |
 | Storage | `StorageDriver` abstraction — local disk today, R2/S3 by config |
 | Jobs | Bounded download queue with live progress, speed and ETA |
@@ -64,6 +66,7 @@ legacy/              The original Flask app, kept for reference
 | `POST` | `/api/edit` | Rename + retag a track |
 | `POST` | `/api/delete` | Delete a track and its cover |
 | `POST` | `/api/enrich` | Look up / apply metadata (`all: true` for bulk) |
+| `GET/PUT` | `/api/playlists` | Read/replace the playlist map |
 | `POST` | `/api/upload` | multipart audio (+ optional cover) |
 | `GET` | `/api/media/*` | Range-capable audio/cover streaming |
 | `GET/POST` | `/api/settings` | Read/update non-secret settings |

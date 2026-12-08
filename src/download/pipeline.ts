@@ -58,7 +58,9 @@ export async function runDownloadPipeline(
   const seedArtist = isDirectUrl ? source.uploader || fromDownloader.artist : fromQuery.artist || fromDownloader.artist;
   const seedTitle = isDirectUrl ? fromDownloader.title : fromQuery.title || fromDownloader.title;
 
-  const meta = await resolveMetadata(seedTitle || source.rawTitle, seedArtist, source.thumbnail);
+  const meta = await resolveMetadata(seedTitle || source.rawTitle, seedArtist, source.thumbnail, {
+    duration: source.duration,
+  });
 
   const artist = seedArtist || meta.artist || source.uploader;
   const title = pickTitle(source.rawTitle, meta.title || seedTitle, rawIsChinese && isDirectUrl);
@@ -96,9 +98,11 @@ export async function runDownloadPipeline(
     title,
     artist: artist || 'Unknown Artist',
     album,
-    track: source.trackNumber,
-    year: source.releaseYear,
-    genre: source.genre,
+    // Provider track numbers beat the downloader's playlist index.
+    track: meta.trackNumber ?? source.trackNumber,
+    totalTracks: meta.totalTracks,
+    year: meta.year ? String(meta.year) : source.releaseYear,
+    genre: meta.genre ?? source.genre,
     coverPath: coverFinal,
   });
 

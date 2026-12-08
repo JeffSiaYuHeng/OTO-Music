@@ -3,17 +3,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, setAccessKey, getAccessKey } from '@/lib/client';
 import { ToastProvider, useToast } from './Toast';
-import SongGrid from './SongGrid';
-import DownloadPanel from './DownloadPanel';
-import UploadPanel from './UploadPanel';
-import Player from './Player';
+import Sidebar, { type LibraryView } from './shell/Sidebar';
+import TrackList from './shell/TrackList';
+import NowPlaying from './shell/NowPlaying';
+import PlayBar from './shell/PlayBar';
+import AddMusicSheet from './shell/AddMusicSheet';
 import { EditModal, ConfirmModal } from './Modals';
 import type { DownloadTask, Song } from './types';
 
-type Tab = 'library' | 'download';
-
 interface MusicAppProps {
   initialSongs: Song[];
+  playlists: Record<string, string[]>;
   binaries: Record<string, string | null>;
   generatedAt: number;
   authRequired: boolean;
@@ -28,20 +28,24 @@ export default function MusicApp(props: MusicAppProps) {
   );
 }
 
-function Shell({ initialSongs, binaries, generatedAt, authRequired, initialKey }: MusicAppProps) {
+function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, initialKey }: MusicAppProps) {
   const toast = useToast();
   const [hasKey, setHasKey] = useState(false);
-  const [tab, setTab] = useState<Tab>('library');
   const [songs, setSongs] = useState<Song[]>(initialSongs);
+  const [syncedAt, setSyncedAt] = useState(generatedAt);
+  const [view, setView] = useState<LibraryView>('songs');
+  const [playlist, setPlaylist] = useState<string | null>(null);
   const [tasks, setTasks] = useState<DownloadTask[]>([]);
   const [currentIndex, setCurrentIndex] = useState(-1);
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [duration, setDuration] = useState(0);
   const [editing, setEditing] = useState<Song | null>(null);
   const [deleting, setDeleting] = useState<Song | null>(null);
-  const [syncedAt, setSyncedAt] = useState(generatedAt);
+  const [addOpen, setAddOpen] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Adopt ?key= once, then strip it from the address bar so it is not left in
-  // history, bookmarks or a screenshot.
+  // Adopt ?key= once, then strip it so the token does not linger in history.
   useEffect(() => {
     if (!initialKey) {
       setHasKey(Boolean(getAccessKey()));
@@ -73,9 +77,10 @@ function Shell({ initialSongs, binaries, generatedAt, authRequired, initialKey }
     }
   }, []);
 
-  // Poll while anything is in flight; stop when everything settled.
   useEffect(() => {
-    const active = tasks.some((t) => t.status === 'queued' || t.status === 'downloading' || t.status === 'tagging');
+    const active = tasks.some(
+      (t) => t.status === 'queued' || t.status === 'downloading' || t.status === 'tagging',
+    );
     if (!active) {
       if (pollRef.current) {
         clearInterval(pollRef.current);
@@ -84,9 +89,7 @@ function Shell({ initialSongs, binaries, generatedAt, authRequired, initialKey }
       return;
     }
     if (pollRef.current) return;
-    pollRef.current = setInterval(() => {
-      void refreshTasks();
-    }, 1200);
+    pollRef.current = setInterval(() => void refreshTasks(), 1200);
     return () => {
       if (pollRef.current) {
         clearInterval(pollRef.current);
@@ -95,7 +98,6 @@ function Shell({ initialSongs, binaries, generatedAt, authRequired, initialKey }
     };
   }, [tasks, refreshTasks]);
 
-  // When a download completes, pull the new library once.
   const doneCount = tasks.filter((t) => t.status === 'done').length;
   const prevDone = useRef(doneCount);
   useEffect(() => {
@@ -103,13 +105,28 @@ function Shell({ initialSongs, binaries, generatedAt, authRequired, initialKey }
     prevDone.current = doneCount;
   }, [doneCount, refreshLibrary]);
 
-  const queue = useMemo(() => songs, [songs]);
-  const current = currentIndex >= 0 ? songs[currentIndex] : undefined;
+  // The visible queue follows the sidebar selection, so "next" never jumps to a
+  // track that is not on screen.
+  const queue = useMemo(() => {
+    if (!playlist) return songs;
+    const ids = new Set(playlists[playlist] ?? []);
+    return songs.filter((s) => ids.has(s.id));
+  }, [songs, playlists, playlist]);
+
+  const visibleSongs = queue;
+  const current = currentIndex >= 0 ? queue[currentIndex] : undefined;
+  const isPlayingCurrent = Boolean(current) && playing;
 
   function play(song: Song) {
-    const idx = songs.findIndex((s) => s.id === song.id);
+    const idx = queue.findIndex((s) => s.id === song.id);
     if (idx >= 0) setCurrentIndex(idx);
   }
+
+  const onTimeUpdate = useCallback((p: number, d: number, isPlaying: boolean) => {
+    setProgress(p);
+    setDuration(d);
+    setPlaying(isPlaying);
+  }, []);
 
   async function handleDelete(song: Song) {
     try {
@@ -124,11 +141,12 @@ function Shell({ initialSongs, binaries, generatedAt, authRequired, initialKey }
 
   async function handleEnrich(song: Song) {
     try {
-      const result = await api<{ applied: boolean; candidates: unknown[] }>('/api/enrich', {
-        method: 'POST',
-        body: JSON.stringify({ filename: `${song.id}.mp3`, apply: true }),
-      });
-      toast(result.applied ? 'Metadata updated' : 'No confident match found', result.applied ? 'success' : 'info');
+      const result = await api<{ applied: boolean; bestConfidence: number; candidates: unknown[] }>(
+        '/api/enrich',
+        { method: 'POST', body: JSON.stringify({ filename: `${song.id}.mp3`, apply: true }) },
+      );
+      if (result.applied) toast('Metadata updated', 'success');
+      else toast(`No confident match (best ${result.bestConfidence}/90)`, 'warning');
       if (result.applied) await refreshLibrary();
     } catch (error) {
       toast(error instanceof Error ? error.message : 'Enrich failed', 'error');
@@ -136,93 +154,95 @@ function Shell({ initialSongs, binaries, generatedAt, authRequired, initialKey }
   }
 
   const missingBinaries = Object.entries(binaries).filter(([, v]) => !v).map(([k]) => k);
-  const currentId = current?.id;
+  const downloadActive = tasks.some((t) => t.status === 'queued' || t.status === 'downloading');
 
   return (
-    <div
-      className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4"
-      style={{
-        paddingTop: 'max(var(--space-6), env(safe-area-inset-top))',
-        paddingBottom: 'calc(var(--player-h) + env(safe-area-inset-bottom) + var(--space-6))',
-        paddingLeft: 'max(var(--space-4), env(safe-area-inset-left))',
-        paddingRight: 'max(var(--space-4), env(safe-area-inset-right))',
-      }}
-    >
-      <header className="mb-5 flex items-end justify-between gap-3">
-        <div>
-          <p className="t-caption-2 uppercase tracking-[var(--tracking-caption)] text-label-3">OTO</p>
-          <h1 className="t-title-1 font-semibold">Music</h1>
-          <p className="t-footnote tabular mt-0.5 text-label-3">
-            {songs.length} tracks · synced {new Date(syncedAt).toLocaleTimeString()}
-          </p>
-        </div>
-        <button
-          onClick={() => void refreshLibrary()}
-          className="press t-caption rounded-[var(--r-md)] border border-[var(--sep)] px-3 py-2 text-label-2 hover:border-[var(--sep-glass)]"
-        >
-          Refresh
-        </button>
-      </header>
-
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-base text-label">
       {authRequired && !hasKey && (
         <p
           role="alert"
-          className="t-footnote mb-4 rounded-[var(--r-md)] border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2 text-[var(--warning)]"
+          className="t-caption shrink-0 border-b border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-4 py-1.5 text-[var(--warning)]"
         >
           <span aria-hidden>! </span>
-          Read-only mode: no access key. Open{' '}
-          <code className="font-mono">/?key=&lt;token&gt;</code> once to enable downloads, edits and deletes. The
-          token is in <code className="font-mono">.settings.json</code> on the host.
+          Read-only: open <code className="font-mono">/?key=&lt;token&gt;</code> once to enable downloads and edits.
         </p>
       )}
 
       {missingBinaries.length > 0 && (
-        <p role="alert" className="t-footnote mb-4 rounded-[var(--r-md)] border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2 text-[var(--warning)]">
-          <span aria-hidden>! </span>Missing binaries: {missingBinaries.join(', ')} — downloads will fail until installed.
+        <p
+          role="alert"
+          className="t-caption shrink-0 border-b border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-4 py-1.5 text-[var(--warning)]"
+        >
+          <span aria-hidden>! </span>
+          Missing binaries: {missingBinaries.join(', ')}
         </p>
       )}
 
-      <nav className="mb-5 flex gap-1 rounded-[var(--r-md)] bg-surface-2 p-1" aria-label="Sections">
-        {(['library', 'download'] as Tab[]).map((id) => (
-          <button
-            key={id}
-            onClick={() => setTab(id)}
-            aria-current={tab === id ? 'page' : undefined}
-            className={`press t-body flex-1 rounded-[var(--r-sm)] py-1.5 font-medium capitalize transition-colors duration-[var(--dur-fast)] ${
-              tab === id ? 'bg-surface text-label shadow' : 'text-label-2 hover:text-label'
-            }`}
-          >
-            {id}
-          </button>
-        ))}
-      </nav>
+      <div className="relative flex min-h-0 flex-1">
+        <Sidebar
+          songs={songs}
+          view={view}
+          playlist={playlist}
+          onView={setView}
+          onPlaylist={(p) => {
+            setPlaylist(p);
+            if (p) setView('songs');
+          }}
+          playlists={Object.keys(playlists)}
+          onOpenDownload={() => setAddOpen(true)}
+          downloadActive={downloadActive}
+        />
 
-      <main className="flex-1">
-        {tab === 'library' ? (
-          <SongGrid
-            songs={songs}
-            currentId={currentId}
-            onPlay={play}
-            onEdit={setEditing}
-            onDelete={setDeleting}
-            onEnrich={(s) => void handleEnrich(s)}
-          />
-        ) : (
-          <div className="space-y-5">
-            <DownloadPanel tasks={tasks} onRefresh={() => void refreshTasks()} />
-            <UploadPanel onUploaded={() => void refreshLibrary()} />
-          </div>
-        )}
-      </main>
+        <TrackList
+          songs={visibleSongs}
+          view={view}
+          playlist={playlist}
+          currentId={current?.id}
+          playing={isPlayingCurrent}
+          onPlay={play}
+          onEdit={setEditing}
+          onDelete={setDeleting}
+          onEnrich={(s) => void handleEnrich(s)}
+          onClearPlaylist={() => setPlaylist(null)}
+        />
 
-      <Player queue={queue} currentIndex={currentIndex} onIndexChange={setCurrentIndex} />
+        <NowPlaying
+          song={current}
+          playing={isPlayingCurrent}
+          progress={progress}
+          duration={duration || current?.duration || 0}
+          onSeek={(seconds) => {
+            // Seeking is owned by the audio element; expose it through a ref-free
+            // contract by dispatching a custom event the bar listens to.
+            window.dispatchEvent(new CustomEvent('oto:seek', { detail: seconds }));
+          }}
+          onToggle={() => window.dispatchEvent(new CustomEvent('oto:toggle'))}
+          onNext={() => setCurrentIndex((i) => (i + 1 < queue.length ? i + 1 : i))}
+          onPrev={() => setCurrentIndex((i) => (i - 1 >= 0 ? i - 1 : i))}
+        />
+      </div>
 
-      {editing && (
-        <EditModal song={editing} onClose={() => setEditing(null)} onSaved={() => void refreshLibrary()} />
+      <div className="relative shrink-0" style={{ height: 72 }}>
+        <PlayBar
+          queue={queue}
+          currentIndex={currentIndex}
+          onIndexChange={setCurrentIndex}
+          onTimeUpdate={onTimeUpdate}
+        />
+      </div>
+
+      {addOpen && (
+        <AddMusicSheet
+          tasks={tasks}
+          onClose={() => setAddOpen(false)}
+          onRefreshTasks={() => void refreshTasks()}
+          onLibraryChanged={() => void refreshLibrary()}
+        />
       )}
+      {editing && <EditModal song={editing} onClose={() => setEditing(null)} onSaved={() => void refreshLibrary()} />}
       {deleting && (
         <ConfirmModal
-          title="Delete track"
+          title="Delete song"
           message={`Delete “${deleting.artist} — ${deleting.title}” from the library? This cannot be undone.`}
           confirmLabel="Delete"
           danger
@@ -230,6 +250,10 @@ function Shell({ initialSongs, binaries, generatedAt, authRequired, initialKey }
           onConfirm={() => void handleDelete(deleting)}
         />
       )}
+
+      <p className="sr-only">
+        Library synced at {new Date(syncedAt).toLocaleString()}
+      </p>
     </div>
   );
 }

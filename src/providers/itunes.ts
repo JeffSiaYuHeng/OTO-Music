@@ -11,6 +11,9 @@ interface ITunesResponse {
     artworkUrl100?: string;
     releaseDate?: string;
     trackTimeMillis?: number;
+    trackNumber?: number;
+    trackCount?: number;
+    primaryGenreName?: string;
   }>;
 }
 
@@ -54,6 +57,9 @@ export const itunesProvider: MetadataProvider = {
       coverUrl: (r.artworkUrl100 ?? '').replace('100x100', '600x600'),
       year: r.releaseDate ? Number(r.releaseDate.slice(0, 4)) : undefined,
       duration: r.trackTimeMillis ? Math.round(r.trackTimeMillis / 1000) : undefined,
+      trackNumber: r.trackNumber,
+      totalTracks: r.trackCount,
+      genre: r.primaryGenreName,
     };
   },
 };

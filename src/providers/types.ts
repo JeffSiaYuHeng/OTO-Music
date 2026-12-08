@@ -5,6 +5,9 @@ export interface ProviderResult {
   coverUrl: string;
   year?: number;
   duration?: number;
+  trackNumber?: number;
+  totalTracks?: number;
+  genre?: string;
 }
 
 export interface MetadataProvider {
@@ -20,4 +23,11 @@ export interface MetadataCandidate {
   album: string;
   coverUrl: string;
   score: number;
+  /** Score without the artwork bonus, used to explain why a match was rejected. */
+  confidence: number;
+  year?: number;
+  duration?: number;
+  trackNumber?: number;
+  totalTracks?: number;
+  genre?: string;
 }

@@ -8,6 +8,7 @@ export interface TagInput {
   artist: string;
   album?: string;
   track?: number;
+  totalTracks?: number;
   year?: string;
   genre?: string;
   coverPath?: string;
@@ -20,7 +21,10 @@ export async function writeTags(mp3Path: string, input: TagInput): Promise<void>
     artist: input.artist,
     album: input.album?.trim() || 'Unknown Album',
   };
-  if (input.track) tags.trackNumber = String(input.track);
+  if (input.track) {
+    // "3/12" is the ID3 convention and is what players sort an album by.
+    tags.trackNumber = input.totalTracks ? `${input.track}/${input.totalTracks}` : String(input.track);
+  }
   if (input.year) tags.year = String(input.year);
   if (input.genre) tags.genre = input.genre;
 
@@ -48,6 +52,9 @@ export async function readTags(filePath: string): Promise<{
   artist: string;
   album: string;
   hasCover: boolean;
+  year?: number;
+  trackNumber?: number;
+  genre?: string;
 }> {
   const base = path.basename(filePath, path.extname(filePath));
   const dash = base.indexOf(' - ');
@@ -62,6 +69,9 @@ export async function readTags(filePath: string): Promise<{
       artist: t.artist ?? fallbackArtist,
       album: t.album ?? 'Unknown Album',
       hasCover: Boolean(t.image),
+      year: t.year ? Number(String(t.year).slice(0, 4)) : undefined,
+      trackNumber: t.trackNumber ? Number(String(t.trackNumber).split('/')[0]) : undefined,
+      genre: t.genre,
     };
   } catch {
     return { title: fallbackTitle, artist: fallbackArtist, album: 'Unknown Album', hasCover: false };
