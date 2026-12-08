@@ -30,8 +30,8 @@ Then go to:
 ### 3. Clone Repository
 
 ```powershell
-git clone git@github.com:JeffSiaYuHeng/retro-walkman-music.git
-cd retro-walkman-music
+git clone git@github.com:JeffSiaYuHeng/OTO-Music.git
+cd OTO-Music
 ```
 
 ### 4. Install Python Dependencies
@@ -66,7 +66,7 @@ python app.py
 Output:
 ```
 🎵 Music Downloader Web UI
-   Songs dir: C:\Users\...\retro-walkman-music\songs
+   Songs dir: C:\Users\...\OTO-Music\songs
    Open http://localhost:5169
 ```
 
@@ -138,8 +138,8 @@ netstat -ano | findstr :5169
 ```powershell
 # Check remote URL
 git remote -v
-# Should show: git@github.com:JeffSiaYuHeng/retro-walkman-music.git
+# Should show: git@github.com:JeffSiaYuHeng/OTO-Music.git
 
 # If using HTTPS, switch to SSH
-git remote set-url origin git@github.com:JeffSiaYuHeng/retro-walkman-music.git
+git remote set-url origin git@github.com:JeffSiaYuHeng/OTO-Music.git
 ```

@@ -93,7 +93,7 @@ SONGS_DIR = BASE_DIR / "my_songs"
 Default: GitHub CDN. Change in `generate-songs-json.js`:
 
 ```javascript
-const repo = "JeffSiaYuHeng/retro-walkman-music";
+const repo = "JeffSiaYuHeng/OTO-Music";
 const branch = "main";
 ```
 
@@ -161,7 +161,7 @@ node generate-songs-json.js  # Test manually
 ## File Structure After Setup
 
 ```
-retro-walkman-music/
+OTO-Music/
 ├── app.py
 ├── index.html
 ├── requirements.txt

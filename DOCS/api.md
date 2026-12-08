@@ -305,7 +305,7 @@ ngrok.
 ```json
 {
   "ok": true,
-  "service": "retro-walkman-music",
+  "service": "OTO-Music",
   "role": "windows-download-node",
   "time": 1782115200,
   "songs": 57,
@@ -323,7 +323,7 @@ ngrok.
   },
   "cdn": {
     "provider": "jsDelivr",
-    "catalog": "https://cdn.jsdelivr.net/gh/JeffSiaYuHeng/retro-walkman-music@main/songs.json"
+    "catalog": "https://cdn.jsdelivr.net/gh/JeffSiaYuHeng/OTO-Music@main/songs.json"
   }
 }
 ```

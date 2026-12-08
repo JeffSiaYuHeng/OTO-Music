@@ -24,7 +24,7 @@ A web-based music download application that searches and downloads songs from Yo
 ## Project Structure
 
 ```
-retro-walkman-music/
+OTO-Music/
 ├── app.py                  # Flask backend
 ├── index.html              # Web frontend
 ├── requirements.txt        # Python dependencies

@@ -1,5 +1,5 @@
 {
-  "name": "retro-walkman-music",
+  "name": "OTO-Music",
   "private": true,
   "scripts": {
     "start": "python3 app.py",

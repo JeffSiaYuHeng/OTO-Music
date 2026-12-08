@@ -962,7 +962,7 @@ def get_musicbrainz_metadata(title: str, artist: str = "") -> dict | None:
         url = f"https://musicbrainz.org/ws/2/recording/?{params}"
 
         req = urllib.request.Request(url, headers={
-            "User-Agent": "RetroWalkmanMusic/1.0 (https://github.com/JeffSiaYuHeng/retro-walkman-music)",
+            "User-Agent": "RetroWalkmanMusic/1.0 (https://github.com/JeffSiaYuHeng/OTO-Music)",
             "Accept": "application/json"
         })
         with urllib.request.urlopen(req, timeout=5) as resp:
@@ -1537,7 +1537,7 @@ def health():
 
         return jsonify({
             "ok": True,
-            "service": "retro-walkman-music",
+            "service": "OTO-Music",
             "role": "windows-download-node",
             "time": int(time.time()),
             "songs": song_count,
@@ -1552,13 +1552,13 @@ def health():
             },
             "cdn": {
                 "provider": "jsDelivr",
-                "catalog": "https://cdn.jsdelivr.net/gh/JeffSiaYuHeng/retro-walkman-music@main/songs.json",
+                "catalog": "https://cdn.jsdelivr.net/gh/JeffSiaYuHeng/OTO-Music@main/songs.json",
             },
         })
     except Exception as e:
         return jsonify({
             "ok": False,
-            "service": "retro-walkman-music",
+            "service": "OTO-Music",
             "error": str(e),
         }), 500
 

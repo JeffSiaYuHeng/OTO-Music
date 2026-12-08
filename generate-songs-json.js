@@ -4,7 +4,7 @@ const path = require("path");
 const mm = require("music-metadata"); // CommonJS compatible v7
 
 // Repo details
-const repo = "JeffSiaYuHeng/retro-walkman-music";
+const repo = "JeffSiaYuHeng/OTO-Music";
 const branch = "main"; // change if not using main
 
 // Local songs directory
