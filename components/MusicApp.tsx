@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '@/lib/client';
+import { api, setAccessKey, getAccessKey } from '@/lib/client';
 import { ToastProvider, useToast } from './Toast';
 import SongGrid from './SongGrid';
 import DownloadPanel from './DownloadPanel';
@@ -16,6 +16,8 @@ interface MusicAppProps {
   initialSongs: Song[];
   binaries: Record<string, string | null>;
   generatedAt: number;
+  authRequired: boolean;
+  initialKey: string;
 }
 
 export default function MusicApp(props: MusicAppProps) {
@@ -26,8 +28,9 @@ export default function MusicApp(props: MusicAppProps) {
   );
 }
 
-function Shell({ initialSongs, binaries, generatedAt }: MusicAppProps) {
+function Shell({ initialSongs, binaries, generatedAt, authRequired, initialKey }: MusicAppProps) {
   const toast = useToast();
+  const [hasKey, setHasKey] = useState(false);
   const [tab, setTab] = useState<Tab>('library');
   const [songs, setSongs] = useState<Song[]>(initialSongs);
   const [tasks, setTasks] = useState<DownloadTask[]>([]);
@@ -36,6 +39,20 @@ function Shell({ initialSongs, binaries, generatedAt }: MusicAppProps) {
   const [deleting, setDeleting] = useState<Song | null>(null);
   const [syncedAt, setSyncedAt] = useState(generatedAt);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Adopt ?key= once, then strip it from the address bar so it is not left in
+  // history, bookmarks or a screenshot.
+  useEffect(() => {
+    if (!initialKey) {
+      setHasKey(Boolean(getAccessKey()));
+      return;
+    }
+    setAccessKey(initialKey);
+    setHasKey(true);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('key');
+    window.history.replaceState({}, '', url.pathname + url.search);
+  }, [initialKey]);
 
   const refreshLibrary = useCallback(async () => {
     try {
@@ -146,6 +163,18 @@ function Shell({ initialSongs, binaries, generatedAt }: MusicAppProps) {
           Refresh
         </button>
       </header>
+
+      {authRequired && !hasKey && (
+        <p
+          role="alert"
+          className="t-footnote mb-4 rounded-[var(--r-md)] border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2 text-[var(--warning)]"
+        >
+          <span aria-hidden>! </span>
+          Read-only mode: no access key. Open{' '}
+          <code className="font-mono">/?key=&lt;token&gt;</code> once to enable downloads, edits and deletes. The
+          token is in <code className="font-mono">.settings.json</code> on the host.
+        </p>
+      )}
 
       {missingBinaries.length > 0 && (
         <p role="alert" className="t-footnote mb-4 rounded-[var(--r-md)] border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2 text-[var(--warning)]">
