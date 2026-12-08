@@ -1,56 +1,88 @@
-# Retro Walkman Music
+# OTO Music
 
-A personal music download node for an old Windows laptop. It serves a vanilla
-HTML control panel from Flask, accepts remote requests through ngrok, downloads
-audio into `songs/`, extracts metadata, generates `songs.json`, and pushes the
-updated library back to GitHub for jsDelivr CDN playback.
+Self-hosted music node: search → download → tag → stream. Rewrite of the legacy
+Flask `retro-walkman-music` app as a Next.js (App Router) + Tailwind application.
 
-## What Is Included
+## Features
 
-- `app.py` - Flask backend and REST API
-- `index.html` - downloader, library view, and mini player
-- `songs/` - local MP3 files and cover images
-- `songs.json` - generated catalog consumed by the frontend/CDN
-- `generate-songs-json.js` - metadata scanner for the songs directory
-- `DOCS/` - architecture, API, setup, workflow, and remote setup notes
+| Area | Behaviour |
+| --- | --- |
+| Download | YouTube / Spotify URL or `Artist - Title` text, resolved through `yt-dlp` |
+| Duplicate guard | Case/punctuation-insensitive match before anything is downloaded |
+| Tagging | ID3 title/artist/album/track/year/genre + embedded artwork |
+| Metadata | iTunes → Deezer → MusicBrainz, merged with gap-filling and scoring |
+| Library | Server-side catalog scan, per-track edit, delete, enrich |
+| Upload | Bring your own audio + optional cover |
+| Player | Persistent mini player with seek, prev/next, shuffle |
+| Auth | Token for every write endpoint; cookie issued from `?key=` |
+| Storage | `StorageDriver` abstraction — local disk today, R2/S3 by config |
+| Jobs | Bounded download queue with live progress, speed and ETA |
 
-## Quick Start
+## Quick start
 
 ```bash
-pip install -r requirements.txt
 npm install
-npm start
+cp .env.example .env.local     # optional
+npm run dev                    # http://localhost:3400
 ```
 
-Open `http://localhost:5169`.
+Requirements: Node 20+, `yt-dlp` and `ffmpeg` on `PATH` (or set `YTDLP_PATH` /
+`FFMPEG_PATH`).
 
-When running on the Windows laptop, expose that local server through ngrok and
-use the ngrok URL from your other devices.
+On first boot a token is generated into `.settings.json` and printed to the log.
+Visit `/api/health` to confirm the token, binaries and catalog status.
 
-To regenerate the song catalog manually:
+## Layout
+
+```
+app/                 Next.js App Router — pages + API route handlers
+components/          Client UI (player, library grid, download/upload panels)
+lib/                 Browser-side helpers (fetch envelope, formatting)
+src/core/            Config, settings, auth, path guards, binary resolution
+src/providers/       Metadata providers behind one interface
+src/download/        yt-dlp wrapper, ID3 tagger, pipeline, job manager
+src/library/         Catalog scan, duplicates, edit, upload, enrich
+src/storage/         StorageDriver abstraction (local now, R2 later)
+deploy/              Dockerfile, compose, systemd unit
+tests/               Unit tests (tsx --test)
+legacy/              The original Flask app, kept for reference
+```
+
+## API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | Public liveness: binaries, catalog size, queue depth |
+| `GET` | `/api/songs` | Read catalog (`?refresh=1` rescans disk) |
+| `POST` | `/api/catalog` | Force catalog regeneration |
+| `POST` | `/api/download` | Queue a download (`{ query, force? }`) |
+| `GET` | `/api/tasks` | List tasks + queue counters |
+| `DELETE` | `/api/tasks` | Clear finished tasks |
+| `GET` | `/api/tasks/:id` | Single task status |
+| `DELETE` | `/api/tasks/:id` | Cancel a queued task |
+| `POST` | `/api/duplicates` | `{ queries }` → duplicate matches |
+| `POST` | `/api/edit` | Rename + retag a track |
+| `POST` | `/api/delete` | Delete a track and its cover |
+| `POST` | `/api/enrich` | Look up / apply metadata (`all: true` for bulk) |
+| `POST` | `/api/upload` | multipart audio (+ optional cover) |
+| `GET` | `/api/media/*` | Range-capable audio/cover streaming |
+| `GET/POST` | `/api/settings` | Read/update non-secret settings |
+
+All write endpoints require the token via `X-OTO-Key`, `Authorization: Bearer`,
+`?key=` or the `oto_key` cookie.
+
+## Deploy
 
 ```bash
-npm run generate
+docker compose -f deploy/docker-compose.yml up -d --build
+# or
+sudo cp deploy/oto-music.service /etc/systemd/system/ && sudo systemctl enable --now oto-music
 ```
 
-## Useful Checks
+## Migration notes
 
-```bash
-npm run check:python
-npm run check:node
-```
-
-## Notes
-
-- The active downloader setup is tailored for the current Windows laptop
-  environment, including explicit `yt-dlp`, `ytmdl`, and `ffmpeg` paths in
-  `app.py`.
-- Successful downloads regenerate `songs.json`, commit the changed library, and
-  push to GitHub automatically. The manual push button is mainly an operations
-  fallback.
-- The public song URLs generated in `songs.json` point to the configured GitHub
-  repository through jsDelivr.
-- Use `/api/health` through the ngrok URL to check whether the laptop node is
-  alive, how many songs it sees, whether git is clean, and what the latest task
-  reported.
-- More details are in [DOCS/README.md](./DOCS/README.md).
+- Media no longer lives in git: `data/songs/` is ignored. The catalog is
+  `.cache/catalog.json`, served through `/api/media/*` instead of jsDelivr
+  (jsDelivr cannot serve private repositories).
+- All Windows-specific absolute paths are gone; binaries are resolved from
+  `PATH` or `YTDLP_PATH` / `FFMPEG_PATH`.

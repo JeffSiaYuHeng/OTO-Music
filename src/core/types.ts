@@ -1,0 +1,48 @@
+export type TaskStatus = 'queued' | 'running' | 'downloading' | 'tagging' | 'done' | 'error' | 'cancelled';
+
+export interface DownloadTask {
+  id: string;
+  query: string;
+  inputType: 'youtube' | 'spotify' | 'text' | 'upload';
+  status: TaskStatus;
+  method: 'yt-dlp' | 'ytmdl' | 'upload';
+  message: string;
+  progress: number;
+  speed: string;
+  eta: string;
+  filename?: string;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Song {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  coverUrl: string;
+  src: string;
+  addedAt: number;
+}
+
+export interface SongDetail extends Song {
+  filename: string;
+  sizeBytes: number;
+  bitrate?: number;
+  sampleRate?: number;
+  codec?: string;
+  hasCover: boolean;
+}
+
+export interface LibraryCatalog {
+  generatedAt: number;
+  songs: Song[];
+}
+
+export interface DuplicateMatch {
+  filename: string;
+  song: SongDetail;
+  reason: 'exact' | 'title-artist' | 'title';
+}

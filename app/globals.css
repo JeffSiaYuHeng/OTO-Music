@@ -1,0 +1,176 @@
+@import 'tailwindcss';
+@import '../design/tokens.css';
+
+/* Map design tokens into Tailwind v4 theme so utilities resolve to the spec. */
+@theme {
+  --color-void: var(--bg-void);
+  --color-base: var(--bg-base);
+  --color-surface: var(--bg-elevated);
+  --color-surface-2: var(--bg-elevated-2);
+
+  --color-label: var(--label);
+  --color-label-2: var(--label-secondary);
+  --color-label-3: var(--label-tertiary);
+  --color-label-4: var(--label-quaternary);
+
+  --color-accent: var(--tint-solid);
+  --color-accent-text: var(--tint-text);
+  --color-on-accent: var(--on-tint);
+
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-numeric);
+
+  --radius-xs: var(--r-xs);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
+  --radius-2xl: var(--r-2xl);
+}
+
+@layer base {
+  html {
+    color-scheme: dark light;
+    /* Never pin a px size: keeps the browser text-size setting effective. */
+    font-size: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    letter-spacing: var(--tracking-body);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Runtime numbers must not jitter as they tick. */
+  time,
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--tint) 32%, transparent);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--tint);
+    outline-offset: 2px;
+    border-radius: var(--r-sm);
+  }
+}
+
+@layer components {
+  /* §3.1 four-layer frosted glass */
+  .oto-glass {
+    position: relative;
+    background: var(--fill-glass);
+    backdrop-filter: blur(24px) saturate(190%);
+    -webkit-backdrop-filter: blur(24px) saturate(190%);
+    border: 1px solid var(--sep-glass);
+    box-shadow:
+      0 16px 36px rgb(0 0 0 / 0.5),
+      inset 0 1px 0 0 rgb(255 255 255 / 0.18),
+      inset 0 -1px 0 0 rgb(0 0 0 / 0.25);
+  }
+
+  /* Anti-banding grain, §3.1 layer 4 */
+  .oto-glass::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    mix-blend-mode: overlay;
+    opacity: 0.035;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* §8.1 44x44 hit target without changing the visual */
+  .hit-44 {
+    position: relative;
+  }
+  .hit-44::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+
+  /* §7.3 ten-state press/release asymmetry */
+  .press {
+    transition:
+      transform var(--dur-release) var(--ease-overshoot),
+      filter var(--dur-fast) ease;
+  }
+  .press:active {
+    transform: scale(0.96);
+    transition-duration: var(--dur-press);
+    transition-timing-function: ease-out;
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--sep) transparent;
+  }
+
+  .t-title-large { font-size: var(--type-large-title); letter-spacing: var(--tracking-display); }
+  .t-title-1 { font-size: var(--type-title-1); letter-spacing: var(--tracking-display); }
+  .t-title-2 { font-size: var(--type-title-2); letter-spacing: var(--tracking-title); }
+  .t-title-3 { font-size: var(--type-title-3); letter-spacing: var(--tracking-title); }
+  .t-headline { font-size: var(--type-headline); letter-spacing: var(--tracking-body); font-weight: 600; }
+  .t-body { font-size: var(--type-body); letter-spacing: var(--tracking-body); }
+  .t-subheadline { font-size: var(--type-subheadline); letter-spacing: var(--tracking-body); }
+  .t-footnote { font-size: var(--type-footnote); letter-spacing: var(--tracking-caption); }
+  .t-caption { font-size: var(--type-caption-1); letter-spacing: var(--tracking-caption); }
+  .t-caption-2 { font-size: var(--type-caption-2); letter-spacing: var(--tracking-caption); }
+
+  /* §2.3 staggered cascade; cap the index at 12 in markup */
+  @keyframes oto-cascade-in {
+    from { opacity: 0; transform: translateY(12px) scale(0.97); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .cascade > * {
+    animation: oto-cascade-in var(--dur-enter) var(--ease-enter) backwards;
+    animation-delay: calc(var(--i, 0) * 40ms);
+  }
+}
+
+/* §2.5 Reduced motion: degrade to a fade, never remove content. */
+@media (prefers-reduced-motion: reduce) {
+  .cascade > * {
+    animation: oto-fade-only var(--dur-exit) ease both !important;
+    transform: none !important;
+    animation-delay: 0ms !important;
+  }
+  .press,
+  .press:active {
+    transform: none !important;
+  }
+
+  @keyframes oto-fade-only {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+}
+
+/* §3.3 Reduced transparency: glass becomes an opaque surface. */
+@media (prefers-reduced-transparency: reduce) {
+  .oto-glass {
+    background: var(--bg-elevated);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .oto-glass::before {
+    display: none;
+  }
+}

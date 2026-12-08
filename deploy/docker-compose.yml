@@ -1,0 +1,24 @@
+services:
+  oto-music:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: oto-music:latest
+    container_name: oto-music
+    restart: unless-stopped
+    ports:
+      - "3400:3400"
+    environment:
+      OTO_AUTH_ENABLED: "1"
+      # Leave empty to auto-generate on first boot (printed to logs + .settings.json)
+      OTO_ACCESS_TOKEN: "${OTO_ACCESS_TOKEN:-}"
+      ITUNES_COUNTRY: "${ITUNES_COUNTRY:-us}"
+    volumes:
+      - ./data:/app/data
+      - ./cache:/app/.cache
+      - ./settings:/app/settings
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3400/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

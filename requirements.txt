@@ -1,5 +1,0 @@
-flask>=3.0
-ytmdl>=2024.0
-yt-dlp>=2024.0
-ytmusicapi>=1.0
-mutagen>=1.47
