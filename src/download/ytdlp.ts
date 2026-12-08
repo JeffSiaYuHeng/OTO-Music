@@ -33,6 +33,35 @@ export function detectInputType(query: string): 'youtube' | 'spotify' | 'text' {
   return 'text';
 }
 
+/**
+ * Candidate search strings, most specific first.
+ *
+ * YouTube's search is unforgiving about a title and artist glued together with
+ * no space (very common in CJK metadata, e.g. "庸俗救星Vulgar Savior - Marry Me"
+ * returns nothing while "Vulgar Savior Marry Me" returns the right video), so a
+ * failed search is retried with progressively looser forms before giving up.
+ */
+export function queryVariants(query: string): string[] {
+  const trimmed = query.trim();
+  const variants = new Set<string>([trimmed]);
+
+  // Drop bracketed suffixes such as "(Remastered 2011)" or "【Official】".
+  const stripped = trimmed.replace(/[([【][^)\]】]*[)\]】]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (stripped) variants.add(stripped);
+
+  // Split "Artist - Title" and re-join with a plain space.
+  const dash = stripped.indexOf(' - ');
+  if (dash > 0) {
+    const artist = stripped.slice(0, dash).trim();
+    const title = stripped.slice(dash + 3).trim();
+    variants.add(`${artist} ${title}`);
+    variants.add(`${title} ${artist}`);
+    variants.add(title);
+  }
+
+  return [...variants].filter(Boolean);
+}
+
 function buildTarget(query: string, inputType: string): string {
   if (inputType === 'youtube') return query;
   return `ytsearch1:${query}`;
@@ -71,6 +100,34 @@ export async function downloadTrack(
   inputType: string,
   onProgress: (e: ProgressEvent) => void,
 ): Promise<YtDlpResult> {
+  if (inputType === 'youtube') {
+    return attemptDownload(query, inputType, query, onProgress);
+  }
+
+  // Text searches are retried against progressively looser query forms; only
+  // the final failure is surfaced.
+  const variants = queryVariants(query);
+  let lastError: unknown = null;
+
+  for (let i = 0; i < variants.length; i += 1) {
+    const variant = variants[i];
+    if (i > 0) onProgress({ message: `Retrying with "${variant}"…` });
+    try {
+      return await attemptDownload(variant, inputType, variant, onProgress);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+async function attemptDownload(
+  _query: string,
+  inputType: string,
+  target: string,
+  onProgress: (e: ProgressEvent) => void,
+): Promise<YtDlpResult> {
   const ytdlp = requireBinary(process.env.YTDLP_PATH, 'yt-dlp');
   const ffmpeg = requireBinary(process.env.FFMPEG_PATH, 'ffmpeg');
 
@@ -89,7 +146,14 @@ export async function downloadTrack(
     '--convert-thumbnails',
     'jpg',
     '--no-playlist',
-    '--print-json',
+    // A targeted template instead of --print-json: the full JSON dump includes
+    // every available format and runs to hundreds of KB per track, which makes
+    // line-based extraction fragile and wasteful.
+    '--print',
+    '%(.{id,title,artist,uploader,channel,thumbnail,track_number,playlist_index,release_year,upload_date,genre,duration})j',
+    // `--print` implies `--simulate` in current yt-dlp, which would fetch the
+    // metadata and never download the audio. This must follow it.
+    '--no-simulate',
     '--newline',
     // Without this yt-dlp hides the progress bar when stdout is not a TTY,
     // which is always the case for a spawned child process.
@@ -97,21 +161,33 @@ export async function downloadTrack(
     '--no-warnings',
     '-o',
     path.join(staging, '%(id)s.%(ext)s'),
-    buildTarget(query, inputType),
+    buildTarget(target, inputType),
   ];
 
   const stdout = await runProcess(ytdlp, args, onProgress);
 
-  const jsonLine = stdout
+  // The template prints one compact JSON object. Progress lines are filtered
+  // out above, so take the last object that parses rather than assuming the
+  // first brace-delimited line is valid.
+  const candidates = stdout
     .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.startsWith('{'))
-    .pop();
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('{'));
 
-  if (!jsonLine) throw new Error('yt-dlp produced no metadata JSON');
-  const info = JSON.parse(jsonLine) as Record<string, unknown>;
+  let info: Record<string, unknown> | null = null;
+  for (let i = candidates.length - 1; i >= 0; i -= 1) {
+    try {
+      info = JSON.parse(candidates[i]) as Record<string, unknown>;
+      break;
+    } catch {
+      /* not the metadata line */
+    }
+  }
 
-  const videoId = String(info.id ?? '');
+  if (!info) throw new Error('yt-dlp produced no metadata JSON');
+  const parsed = info;
+
+  const videoId = String(parsed.id ?? '');
   const filePath = path.join(staging, `${videoId}.mp3`);
 
   const stat = await fs.stat(filePath).catch(() => null);
@@ -120,17 +196,17 @@ export async function downloadTrack(
   const jpgPath = path.join(staging, `${videoId}.jpg`);
   const hasJpg = await fs.stat(jpgPath).catch(() => null);
 
-  const uploadDate = String(info.upload_date ?? '');
+  const uploadDate = String(parsed.upload_date ?? '');
 
   return {
     videoId,
-    rawTitle: String(info.title ?? ''),
-    uploader: String(info.artist ?? info.uploader ?? info.channel ?? ''),
-    thumbnail: String(info.thumbnail ?? ''),
-    trackNumber: Number(info.track_number ?? info.playlist_index ?? 0) || undefined,
-    releaseYear: (info.release_year ? String(info.release_year) : uploadDate.slice(0, 4)) || undefined,
-    genre: info.genre ? String(info.genre) : undefined,
-    duration: info.duration ? Math.round(Number(info.duration)) : undefined,
+    rawTitle: String(parsed.title ?? ''),
+    uploader: String(parsed.artist ?? parsed.uploader ?? parsed.channel ?? ''),
+    thumbnail: String(parsed.thumbnail ?? ''),
+    trackNumber: Number(parsed.track_number ?? parsed.playlist_index ?? 0) || undefined,
+    releaseYear: (parsed.release_year ? String(parsed.release_year) : uploadDate.slice(0, 4)) || undefined,
+    genre: parsed.genre ? String(parsed.genre) : undefined,
+    duration: parsed.duration ? Math.round(Number(parsed.duration)) : undefined,
     filePath,
     coverPath: hasJpg ? jpgPath : undefined,
   };
