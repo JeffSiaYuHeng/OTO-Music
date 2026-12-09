@@ -69,8 +69,8 @@
 
   /* ---------- Separators & Liquid Glass ---------- */
   --sep: rgb(255 255 255 / 0.09);
-  --sep-glass: rgb(255 255 255 / 0.16);
-  --fill-glass: rgb(28 28 32 / 0.82);
+  --sep-glass: rgb(255 255 255 / 0.22);
+  --fill-glass: rgb(26 26 30 / 0.50);
 
   /* ---------- Accent (Apple Music Red/Rose) ---------- */
   --tint: #fa233b;
