@@ -205,3 +205,13 @@
 .view-enter {
   animation: oto-view-in 260ms var(--ease-enter) both;
 }
+
+@keyframes oto-ambient-drift-a {
+  0%   { transform: scale(1.38) translate3d(-4%, -3%, 0) rotate(0deg); }
+  100% { transform: scale(1.48) translate3d(5%, 4%, 0) rotate(8deg); }
+}
+
+@keyframes oto-ambient-drift-b {
+  0%   { transform: scale(1.55) translate3d(6%, 5%, 0) rotate(172deg); }
+  100% { transform: scale(1.42) translate3d(-5%, -4%, 0) rotate(188deg); }
+}

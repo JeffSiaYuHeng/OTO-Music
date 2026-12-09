@@ -146,25 +146,37 @@ export default function FullscreenPlayer({
           : "oto-fs-in 340ms var(--ease-enter) both",
       }}
     >
-      {/* Living Ambient Blurred Album Art Backdrop */}
+      {/* Living Multi-Layer Ambient Color Mesh from Album Art */}
       {song.coverUrl ? (
-        <>
+        <div key={song.id} className="pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-700">
+          {/* Primary cover color wash */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={song.coverUrl}
             alt=""
             aria-hidden
-            className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-75 blur-[90px] saturate-[1.8] brightness-[0.55]"
+            className="absolute inset-0 h-full w-full object-cover opacity-90 blur-[100px] saturate-[2.1] brightness-[0.68]"
+            style={{ animation: "oto-ambient-drift-a 24s ease-in-out infinite alternate" }}
           />
+          {/* Secondary rotated cover layer for Apple Music multi-hue mesh */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={song.coverUrl}
+            alt=""
+            aria-hidden
+            className="absolute inset-0 h-full w-full object-cover opacity-60 mix-blend-screen blur-[120px] saturate-[2.2] brightness-[0.55]"
+            style={{ animation: "oto-ambient-drift-b 30s ease-in-out infinite alternate" }}
+          />
+          {/* Subtle readability vignette so white lyrics stay crisp on bright covers */}
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-0"
+            className="absolute inset-0"
             style={{
               background:
-                "radial-gradient(circle at 22% 35%, rgba(255,255,255,0.06) 0%, rgba(16,14,14,0.42) 55%, rgba(10,10,12,0.72) 100%)",
+                "linear-gradient(135deg, rgba(8,8,12,0.22) 0%, rgba(10,10,14,0.34) 55%, rgba(6,6,10,0.52) 100%)",
             }}
           />
-        </>
+        </div>
       ) : (
         <div
           aria-hidden
@@ -194,8 +206,14 @@ export default function FullscreenPlayer({
           /* Mode A: Big Centered Artwork */
           <div className="flex min-h-0 flex-1 flex-col justify-center">
             <div
-              className="mx-auto aspect-square w-full max-w-[310px] overflow-hidden rounded-[18px] bg-white/10 shadow-[0_24px_60px_rgba(0,0,0,0.58)] transition-transform duration-500 ease-out"
-              style={{ transform: playing ? "scale(1)" : "scale(0.92)" }}
+              className="mx-auto aspect-square w-full max-w-[310px] overflow-hidden rounded-[18px] bg-white/10"
+              style={{
+                transform: playing ? "scale(1)" : "scale(0.82)",
+                boxShadow: playing
+                  ? "0 28px 68px rgba(0, 0, 0, 0.62)"
+                  : "0 12px 28px rgba(0, 0, 0, 0.38)",
+                transition: "transform 480ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 480ms ease",
+              }}
             >
               {song.coverUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -495,8 +513,14 @@ export default function FullscreenPlayer({
       <div className="relative z-10 mx-auto hidden min-h-0 w-full max-w-[1220px] flex-1 flex-row items-center gap-16 px-14 py-6 md:flex">
         <div className="flex w-full max-w-[360px] shrink-0 flex-col">
           <div
-            className="mx-auto aspect-square w-full overflow-hidden rounded-[16px] bg-white/10 shadow-[0_28px_72px_rgba(0,0,0,0.62)] transition-transform duration-500 ease-out"
-            style={{ transform: playing ? "scale(1)" : "scale(0.94)" }}
+            className="mx-auto aspect-square w-full overflow-hidden rounded-[16px] bg-white/10"
+            style={{
+              transform: playing ? "scale(1)" : "scale(0.82)",
+              boxShadow: playing
+                ? "0 28px 72px rgba(0, 0, 0, 0.62)"
+                : "0 12px 30px rgba(0, 0, 0, 0.36)",
+              transition: "transform 480ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 480ms ease",
+            }}
           >
             {song.coverUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
