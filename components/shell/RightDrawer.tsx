@@ -1,0 +1,216 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Song } from "../types";
+
+interface LyricLine {
+  time: number;
+  text: string;
+}
+
+interface LyricsResponse {
+  synced: boolean;
+  lines: LyricLine[];
+  plain: string;
+  source: "lrclib" | "netease" | "none";
+}
+
+interface RightDrawerProps {
+  mode: "queue" | "lyrics";
+  song?: Song;
+  upNext: Song[];
+  progress: number;
+  duration: number;
+  onSelectSong: (song: Song) => void;
+  onSeek: (seconds: number) => void;
+  onOpenFullscreen: () => void;
+  onClose: () => void;
+}
+
+export default function RightDrawer({
+  mode,
+  song,
+  upNext,
+  progress,
+  duration,
+  onSelectSong,
+  onSeek,
+  onOpenFullscreen,
+  onClose,
+}: RightDrawerProps) {
+  const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const activeRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (mode !== "lyrics" || !song) return;
+    let cancelled = false;
+    setLoading(true);
+    const params = new URLSearchParams({
+      id: song.id,
+      title: song.title,
+      artist: song.artist || "",
+      album: song.album || "",
+      duration: String(Math.round(duration || song.duration || 0)),
+    });
+    fetch(`/api/lyrics?${params.toString()}`)
+      .then((r) => r.json())
+      .then((data: LyricsResponse) => {
+        if (!cancelled) setLyrics(data);
+      })
+      .catch(() => {
+        if (!cancelled) setLyrics({ synced: false, lines: [], plain: "", source: "none" });
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, song?.id, song?.title, song?.artist, song?.album, song?.duration, duration]);
+
+  const activeIdx = useMemo(() => {
+    if (!lyrics?.lines?.length) return -1;
+    if (!lyrics.synced) return 0;
+    let idx = -1;
+    for (let i = 0; i < lyrics.lines.length; i++) {
+      if (progress + 0.25 >= lyrics.lines[i].time) idx = i;
+      else break;
+    }
+    return idx;
+  }, [lyrics, progress]);
+
+  useEffect(() => {
+    if (mode === "lyrics" && activeRef.current) {
+      activeRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [activeIdx, mode]);
+
+  return (
+    <aside
+      aria-label={mode === "queue" ? "Continue Playing" : "Lyrics"}
+      className="view-enter relative hidden h-full w-[308px] shrink-0 flex-col overflow-hidden border-l border-[var(--sep)] bg-[#161618] lg:flex"
+    >
+      {mode === "lyrics" && song?.coverUrl && (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={song.coverUrl}
+            alt=""
+            aria-hidden
+            className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-35 blur-3xl saturate-150"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0"
+            style={{ background: "linear-gradient(to bottom, rgba(20,20,22,0.5), rgba(16,16,18,0.92))" }}
+          />
+        </>
+      )}
+
+      <div className="relative z-10 flex items-center justify-between border-b border-[var(--sep)] px-4 py-3">
+        <div>
+          <h2 className="text-[13px] font-bold text-label">
+            {mode === "queue" ? "Continue Playing" : "Lyrics"}
+          </h2>
+          {mode === "queue" && song && (
+            <p className="t-caption-2 truncate text-label-3">From {song.album !== "Unknown Album" ? song.album : "Library"}</p>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          {mode === "lyrics" && song && (
+            <button
+              onClick={onOpenFullscreen}
+              title="Open Fullscreen"
+              className="press rounded-full px-2 py-1 text-[11px] font-semibold text-label-2 hover:bg-white/10 hover:text-label"
+            >
+              Fullscreen
+            </button>
+          )}
+          <button
+            onClick={onClose}
+            aria-label="Close panel"
+            className="press grid size-7 place-items-center rounded-full text-label-3 hover:bg-white/10 hover:text-label"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+
+      {mode === "queue" ? (
+        <div className="relative z-10 flex-1 overflow-y-auto scrollbar-thin px-2 py-2 pb-24">
+          {upNext.length === 0 ? (
+            <div className="flex h-full items-center justify-center px-6 text-center">
+              <p className="t-footnote text-label-3">Play a song to see what is up next.</p>
+            </div>
+          ) : (
+            <ul className="cascade space-y-0.5" role="list">
+              {upNext.map((item, idx) => (
+                <li key={`${item.id}-${idx}`} style={{ ["--i" as string]: Math.min(idx, 12) }}>
+                  <button
+                    onClick={() => onSelectSong(item)}
+                    className="group flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-white/8"
+                  >
+                    {item.coverUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={item.coverUrl} alt="" loading="lazy" className="size-10 shrink-0 rounded-[6px] object-cover" />
+                    ) : (
+                      <span className="grid size-10 shrink-0 place-items-center rounded-[6px] bg-surface-2 text-xs text-label-3">
+                        ♪
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-medium text-label">{item.title}</p>
+                      <p className="truncate text-[11.5px] text-label-3">
+                        {item.artist}
+                        {item.album && item.album !== "Unknown Album" ? ` — ${item.album}` : ""}
+                      </p>
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <div className="no-scrollbar relative z-10 flex-1 overflow-y-auto px-5 py-6 pb-24">
+          {!song ? (
+            <div className="flex h-full items-center justify-center text-center">
+              <p className="t-footnote text-label-3">Play a song to see lyrics here.</p>
+            </div>
+          ) : loading ? (
+            <div className="space-y-4 py-8">
+              <div className="h-5 w-4/5 animate-pulse rounded bg-white/12" />
+              <div className="h-5 w-3/5 animate-pulse rounded bg-white/10" />
+              <div className="h-5 w-2/3 animate-pulse rounded bg-white/8" />
+            </div>
+          ) : lyrics && lyrics.lines.length > 0 ? (
+            <div className="space-y-4">
+              {lyrics.lines.map((line, i) => {
+                const isActive = lyrics.synced ? i === activeIdx : true;
+                return (
+                  <button
+                    key={`${line.time}-${i}`}
+                    ref={isActive && lyrics.synced ? activeRef : undefined}
+                    onClick={() => {
+                      if (lyrics.synced) onSeek(line.time);
+                    }}
+                    className={`block w-full text-left font-bold leading-snug transition-all duration-300 ${
+                      isActive ? "text-[18px] text-white" : "text-[16px] text-white/38 hover:text-white/75"
+                    }`}
+                  >
+                    {line.text}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex h-full items-center justify-center text-center">
+              <p className="t-footnote text-label-3">No lyrics available for this track.</p>
+            </div>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+}

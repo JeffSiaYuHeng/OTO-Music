@@ -1,9 +1,9 @@
-'use client';
+"use client";
 
-import { useMemo } from 'react';
-import type { Song } from '../types';
+import { useMemo, useState } from "react";
+import type { Song } from "../types";
 
-export type LibraryView = 'songs' | 'albums' | 'artists' | 'recent';
+export type LibraryView = "home" | "songs" | "albums" | "artists" | "recent" | "download";
 
 interface SidebarProps {
   songs: Song[];
@@ -12,18 +12,82 @@ interface SidebarProps {
   onView: (view: LibraryView) => void;
   onPlaylist: (name: string | null) => void;
   playlists: string[];
+  onCreatePlaylist: (name: string) => void;
   onOpenDownload: () => void;
   downloadActive: boolean;
 }
 
-const VIEWS: Array<{ id: LibraryView; label: string; icon: string }> = [
-  { id: 'recent', label: 'Recently Added', icon: '◷' },
-  { id: 'artists', label: 'Artists', icon: '♫' },
-  { id: 'albums', label: 'Albums', icon: '▤' },
-  { id: 'songs', label: 'Songs', icon: '♪' },
+function NavIcon({ id, active }: { id: LibraryView | "playlist" | "add"; active?: boolean }) {
+  const cls = `size-[17px] shrink-0 transition-colors ${active ? "text-[var(--tint)]" : "text-[var(--tint-text)]/85"}`;
+  if (id === "home") {
+    return (
+      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
+      </svg>
+    );
+  }
+  if (id === "recent") {
+    return (
+      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="9" />
+        <polyline points="12 7 12 12 15.5 14" />
+      </svg>
+    );
+  }
+  if (id === "artists") {
+    return (
+      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 2.5a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0v-4a3 3 0 0 0-3-3z" />
+        <path d="M18.5 10.5v1a6.5 6.5 0 0 1-13 0v-1" />
+        <line x1="12" y1="18" x2="12" y2="21.5" />
+      </svg>
+    );
+  }
+  if (id === "albums") {
+    return (
+      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3.5" y="3.5" width="17" height="17" rx="3" />
+        <circle cx="12" cy="12" r="3.2" />
+      </svg>
+    );
+  }
+  if (id === "songs") {
+    return (
+      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M9 17.5V5.5l11-2v12" />
+        <circle cx="6.5" cy="17.5" r="2.5" />
+        <circle cx="17.5" cy="15.5" r="2.5" />
+      </svg>
+    );
+  }
+  if (id === "add") {
+    return (
+      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="9" />
+        <line x1="12" y1="8.2" x2="12" y2="15.8" />
+        <line x1="8.2" y1="12" x2="15.8" y2="12" />
+      </svg>
+    );
+  }
+  return (
+    <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="8.5" y1="6.5" x2="20" y2="6.5" />
+      <line x1="8.5" y1="12" x2="20" y2="12" />
+      <line x1="8.5" y1="17.5" x2="20" y2="17.5" />
+      <circle cx="4.5" cy="6.5" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="4.5" cy="17.5" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+const LIBRARY_VIEWS: Array<{ id: LibraryView; label: string }> = [
+  { id: "recent", label: "Recently Added" },
+  { id: "artists", label: "Artists" },
+  { id: "albums", label: "Albums" },
+  { id: "songs", label: "Songs" },
 ];
 
-/** Apple Music sidebar: fixed 232px rail, grouped sections, dense 28px rows. */
 export default function Sidebar({
   songs,
   view,
@@ -31,30 +95,58 @@ export default function Sidebar({
   onView,
   onPlaylist,
   playlists,
+  onCreatePlaylist,
   onOpenDownload,
   downloadActive,
 }: SidebarProps) {
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState("");
+
   const counts = useMemo(() => {
-    const albums = new Set(songs.map((s) => s.album || 'Unknown Album'));
-    const artists = new Set(songs.map((s) => s.artist || 'Unknown Artist'));
+    const albums = new Set(songs.map((s) => s.album || "Unknown Album"));
+    const artists = new Set(songs.map((s) => s.artist || "Unknown Artist"));
     return { songs: songs.length, albums: albums.size, artists: artists.size };
   }, [songs]);
 
+  function submitNewPlaylist(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+    onCreatePlaylist(trimmed);
+    setNewName("");
+    setCreating(false);
+  }
+
   return (
     <aside
-      className="hidden w-[232px] shrink-0 flex-col overflow-hidden border-r border-[var(--sep)] md:flex"
-      style={{ background: 'color-mix(in srgb, var(--bg-base) 88%, black)' }}
+      className="hidden h-full w-[232px] shrink-0 flex-col overflow-hidden border-r border-[var(--sep)] md:flex"
+      style={{ background: "#141416" }}
       aria-label="Library navigation"
     >
-      <div className="flex-1 overflow-y-auto scrollbar-thin px-2 py-3" style={{ paddingTop: 'max(var(--space-3), env(safe-area-inset-top))' }}>
-        <Section title="Library">
-          {VIEWS.map((item) => {
+      <div
+        className="flex-1 overflow-y-auto scrollbar-thin px-3 py-3"
+        style={{ paddingTop: "max(var(--space-4), env(safe-area-inset-top))" }}
+      >
+        <ul className="space-y-0.5" role="list">
+          <Row
+            active={!playlist && view === "home"}
+            icon={<NavIcon id="home" active={!playlist && view === "home"} />}
+            label="Home"
+            onClick={() => {
+              onPlaylist(null);
+              onView("home");
+            }}
+          />
+        </ul>
+
+        <Section title="Library" className="mt-5">
+          {LIBRARY_VIEWS.map((item) => {
             const active = !playlist && view === item.id;
             return (
               <Row
                 key={item.id}
                 active={active}
-                icon={item.icon}
+                icon={<NavIcon id={item.id} active={active} />}
                 label={item.label}
                 badge={counts[item.id as keyof typeof counts]}
                 onClick={() => {
@@ -66,29 +158,107 @@ export default function Sidebar({
           })}
         </Section>
 
-        <Section title="Playlists" className="mt-4">
-          {playlists.length === 0 ? (
-            <p className="t-caption px-2 py-1 text-label-3">No playlists yet</p>
-          ) : (
-            playlists.map((name) => (
-              <Row
-                key={name}
-                active={playlist === name}
-                icon="▦"
-                label={name}
-                onClick={() => onPlaylist(name)}
-              />
-            ))
-          )}
-        </Section>
+        <div className="mt-5">
+          <div className="mb-1.5 flex items-center justify-between px-2.5">
+            <h2 className="t-caption-2 font-semibold tracking-[var(--tracking-caption)] text-label-3">
+              Playlists
+            </h2>
+            <button
+              type="button"
+              onClick={() => setCreating((v) => !v)}
+              aria-label="New playlist"
+              title="New Playlist"
+              className={`press grid size-6 place-items-center rounded-md transition-colors ${
+                creating
+                  ? "bg-white/12 text-label"
+                  : "text-label-3 hover:bg-white/10 hover:text-label"
+              }`}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+          </div>
 
-        <Section title="Tools" className="mt-4">
-          <Row icon="↓" label="Add Music" onClick={onOpenDownload} badge={downloadActive ? 1 : undefined} />
+          {creating && (
+            <form onSubmit={submitNewPlaylist} className="mb-2 px-1">
+              <div className="flex items-center gap-1 rounded-[10px] border border-white/16 bg-surface px-2 py-1 focus-within:border-white/35">
+                <input
+                  autoFocus
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      setCreating(false);
+                      setNewName("");
+                    }
+                  }}
+                  placeholder="Playlist name…"
+                  style={{ outline: "none" }}
+                  className="t-caption min-w-0 flex-1 bg-transparent py-0.5 text-label placeholder:text-label-3"
+                />
+                <button
+                  type="submit"
+                  disabled={!newName.trim()}
+                  aria-label="Create"
+                  className="press grid size-6 shrink-0 place-items-center rounded-md bg-[var(--tint)] text-white disabled:opacity-35"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </button>
+              </div>
+            </form>
+          )}
+
+          <ul className="space-y-0.5" role="list">
+            {playlists.length === 0 && !creating ? (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setCreating(true)}
+                  className="flex w-full items-center gap-2 rounded-[var(--r-sm)] px-2.5 py-1.5 text-left text-xs text-label-3 transition-colors hover:bg-white/5 hover:text-label-2"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                  <span>New Playlist</span>
+                </button>
+              </li>
+            ) : (
+              playlists.map((name) => (
+                <Row
+                  key={name}
+                  active={playlist === name}
+                  icon={<NavIcon id="playlist" active={playlist === name} />}
+                  label={name}
+                  onClick={() => onPlaylist(name)}
+                />
+              ))
+            )}
+          </ul>
+        </div>
+
+        <Section title="Tools" className="mt-5">
+          <Row
+            active={!playlist && view === "download"}
+            icon={<NavIcon id="add" active={!playlist && view === "download"} />}
+            label="Add Music"
+            onClick={onOpenDownload}
+            badge={downloadActive ? 1 : undefined}
+          />
         </Section>
       </div>
 
-      <div className="border-t border-[var(--sep)] px-3 py-2">
-        <p className="t-caption-2 truncate text-label-3">OTO Music</p>
+      <div className="flex items-center gap-2.5 border-t border-[var(--sep)] px-3.5 py-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/icon.svg" alt="" className="size-7 shrink-0 rounded-[7px] shadow-sm" />
+        <div className="min-w-0">
+          <p className="t-caption truncate font-semibold leading-tight text-label">OTO Music</p>
+          <p className="t-caption-2 truncate leading-tight text-label-3">{songs.length} tracks</p>
+        </div>
       </div>
     </aside>
   );
@@ -97,7 +267,7 @@ export default function Sidebar({
 function Section({
   title,
   children,
-  className = '',
+  className = "",
 }: {
   title: string;
   children: React.ReactNode;
@@ -105,10 +275,10 @@ function Section({
 }) {
   return (
     <div className={className}>
-      <h2 className="t-caption-2 mb-1 px-2 font-semibold uppercase tracking-[var(--tracking-caption)] text-label-3">
+      <h2 className="t-caption-2 mb-1.5 px-2.5 font-semibold tracking-[var(--tracking-caption)] text-label-3">
         {title}
       </h2>
-      <ul className="space-y-px" role="list">
+      <ul className="space-y-0.5" role="list">
         {children}
       </ul>
     </div>
@@ -122,7 +292,7 @@ function Row({
   active,
   onClick,
 }: {
-  icon: string;
+  icon: React.ReactNode;
   label: string;
   badge?: number;
   active?: boolean;
@@ -132,18 +302,16 @@ function Row({
     <li>
       <button
         onClick={onClick}
-        aria-current={active ? 'page' : undefined}
-        className={`t-subheadline flex w-full items-center gap-2 rounded-[var(--r-sm)] px-2 py-[5px] text-left transition-colors duration-[var(--dur-fast)] ${
+        aria-current={active ? "page" : undefined}
+        className={`flex w-full items-center gap-2.5 rounded-[var(--r-sm)] px-2.5 py-[7px] text-left text-[13.5px] leading-none transition-colors duration-[var(--dur-fast)] ${
           active
-            ? 'bg-[color-mix(in_srgb,var(--tint)_22%,transparent)] text-label'
-            : 'text-label-2 hover:bg-label-4 hover:text-label'
+            ? "bg-white/10 font-semibold text-label"
+            : "font-medium text-label-2 hover:bg-white/5 hover:text-label"
         }`}
       >
-        <span aria-hidden className={`w-4 shrink-0 text-center ${active ? 'text-accent-text' : 'text-label-3'}`}>
-          {icon}
-        </span>
+        <span className="grid w-[18px] shrink-0 place-items-center">{icon}</span>
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        {badge ? <span className="t-caption tabular shrink-0 text-label-3">{badge}</span> : null}
+        {badge ? <span className="t-caption-2 tabular shrink-0 text-label-3">{badge}</span> : null}
       </button>
     </li>
   );

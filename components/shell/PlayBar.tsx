@@ -1,55 +1,78 @@
-'use client';
+"use client";
 
-import { useEffect, useRef, useState } from 'react';
-import type { Song } from '../types';
-import { fmtTime } from '@/lib/client';
+import { useEffect, useRef, useState } from "react";
+import type { Song } from "../types";
+import { fmtTime } from "@/lib/client";
 
-export interface PlayBarHandle {
-  seek: (seconds: number) => void;
-}
+export type RightPanelMode = "none" | "lyrics" | "queue";
 
 interface PlayBarProps {
   queue: Song[];
   currentIndex: number;
+  shuffle: boolean;
+  rightPanel: RightPanelMode;
+  onToggleRightPanel: (panel: "lyrics" | "queue") => void;
+  onToggleShuffle: () => void;
   onIndexChange: (index: number) => void;
-  onTimeUpdate?: (progress: number, duration: number, playing: boolean) => void;
+  onOpenFullscreen: () => void;
+  onTimeUpdate?: (progress: number, duration: number, playing: boolean, volume: number) => void;
 }
 
-/**
- * The floating bar at the bottom of the window, matching Apple Music's
- * translucent player: transport on the left, scrubber in the centre, volume and
- * queue controls on the right.
- *
- * It owns the single <audio> element for the whole app.
- */
-export default function PlayBar({ queue, currentIndex, onIndexChange, onTimeUpdate }: PlayBarProps) {
+export default function PlayBar({
+  queue,
+  currentIndex,
+  shuffle,
+  rightPanel,
+  onToggleRightPanel,
+  onToggleShuffle,
+  onIndexChange,
+  onOpenFullscreen,
+  onTimeUpdate,
+}: PlayBarProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const volumeWrapRef = useRef<HTMLDivElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(1);
-  const [repeat, setRepeat] = useState<'off' | 'all'>('all');
+  const [volume, setVolume] = useState(0.85);
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  const [repeat, setRepeat] = useState<"off" | "all">("all");
   const [scrubbing, setScrubbing] = useState(false);
+  const [scrubHover, setScrubHover] = useState(false);
+  const scrubActive = scrubbing || scrubHover;
 
-  const song = queue[currentIndex];
+  const song = currentIndex >= 0 ? queue[currentIndex] : undefined;
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !song) return;
     audio.src = song.src;
+    audio.volume = volume;
     audio.currentTime = 0;
     setProgress(0);
     setDuration(song.duration || 0);
-    if (playing) void audio.play().catch(() => setPlaying(false));
+    void audio
+      .play()
+      .then(() => setPlaying(true))
+      .catch(() => setPlaying(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [song?.id]);
 
   useEffect(() => {
-    onTimeUpdate?.(progress, duration, playing);
-  }, [progress, duration, playing, onTimeUpdate]);
+    onTimeUpdate?.(progress, duration, playing, volume);
+  }, [progress, duration, playing, volume, onTimeUpdate]);
 
-  // The now-playing pane is a sibling, not a parent, so it steers the single
-  // audio element through these window-level commands.
+  useEffect(() => {
+    if (!volumeOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (volumeWrapRef.current && !volumeWrapRef.current.contains(e.target as Node)) {
+        setVolumeOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onDown);
+    return () => window.removeEventListener("pointerdown", onDown);
+  }, [volumeOpen]);
+
   useEffect(() => {
     const onSeek = (event: Event) => {
       const target = (event as CustomEvent<number>).detail;
@@ -58,17 +81,34 @@ export default function PlayBar({ queue, currentIndex, onIndexChange, onTimeUpda
       audio.currentTime = target;
       setProgress(target);
     };
+    const onVolume = (event: Event) => {
+      const target = (event as CustomEvent<number>).detail;
+      const audio = audioRef.current;
+      if (!Number.isFinite(target)) return;
+      const clamped = Math.min(1, Math.max(0, target));
+      setVolume(clamped);
+      if (audio) audio.volume = clamped;
+    };
     const onToggle = () => toggle();
-    window.addEventListener('oto:seek', onSeek);
-    window.addEventListener('oto:toggle', onToggle);
+    const onStep = (event: Event) => step((event as CustomEvent<number>).detail);
+    window.addEventListener("oto:seek", onSeek);
+    window.addEventListener("oto:volume", onVolume);
+    window.addEventListener("oto:toggle", onToggle);
+    window.addEventListener("oto:step", onStep);
     return () => {
-      window.removeEventListener('oto:seek', onSeek);
-      window.removeEventListener('oto:toggle', onToggle);
+      window.removeEventListener("oto:seek", onSeek);
+      window.removeEventListener("oto:volume", onVolume);
+      window.removeEventListener("oto:toggle", onToggle);
+      window.removeEventListener("oto:step", onStep);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, duration]);
+  }, [playing, duration, currentIndex, queue.length, repeat, shuffle]);
 
   function toggle() {
+    if (!song) {
+      if (queue.length > 0) onIndexChange(0);
+      return;
+    }
     const audio = audioRef.current;
     if (!audio) return;
     if (playing) {
@@ -84,9 +124,21 @@ export default function PlayBar({ queue, currentIndex, onIndexChange, onTimeUpda
 
   function step(delta: number) {
     if (queue.length === 0) return;
+    if (currentIndex < 0) {
+      onIndexChange(0);
+      return;
+    }
+    if (shuffle && queue.length > 1 && delta > 0) {
+      let nextIdx = currentIndex;
+      while (nextIdx === currentIndex) {
+        nextIdx = Math.floor(Math.random() * queue.length);
+      }
+      onIndexChange(nextIdx);
+      return;
+    }
     const next = currentIndex + delta;
     if (next >= queue.length) {
-      if (repeat === 'off') {
+      if (repeat === "off") {
         setPlaying(false);
         return;
       }
@@ -105,137 +157,286 @@ export default function PlayBar({ queue, currentIndex, onIndexChange, onTimeUpda
     setProgress(ratio * duration);
   }
 
-  if (!song) return null;
-
   const pct = duration ? Math.min(100, (progress / duration) * 100) : 0;
 
   return (
     <div
-      className="oto-glass absolute inset-x-0 bottom-0 z-40 border-t border-[var(--sep)]"
-      style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      className="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center px-4"
+      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <audio
         ref={audioRef}
         onTimeUpdate={(e) => {
           if (!scrubbing) setProgress(e.currentTarget.currentTime);
         }}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || song.duration)}
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || song?.duration || 0)}
         onEnded={() => step(1)}
       />
 
-      {/* Compact layout: transport on the left, scrubber fills the middle */}
-      <div className="mx-auto flex h-[72px] max-w-[1400px] items-center gap-3 px-4">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className="oto-glass pointer-events-auto flex h-[60px] w-full max-w-[740px] items-center gap-3 rounded-full pl-4 pr-3">
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            onClick={onToggleShuffle}
+            aria-pressed={shuffle}
+            aria-label="Shuffle"
+            title="Shuffle"
+            className={`press hidden size-7 place-items-center rounded-full transition-colors hover:bg-white/10 sm:grid ${
+              shuffle ? "text-[var(--tint-text)]" : "text-white/45 hover:text-white/85"
+            }`}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="16 3 21 3 21 8" />
+              <line x1="4" y1="20" x2="21" y2="3" />
+              <polyline points="21 16 21 21 16 21" />
+              <line x1="15" y1="15" x2="21" y2="21" />
+              <line x1="4" y1="4" x2="9" y2="9" />
+            </svg>
+          </button>
+
           <button
             onClick={() => step(-1)}
             aria-label="Previous"
-            className="press hidden shrink-0 text-lg text-label-2 hover:text-label sm:block"
+            disabled={queue.length === 0}
+            className="press grid size-8 place-items-center rounded-full text-white/95 hover:bg-white/10 disabled:opacity-35"
           >
-            ⏮
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M11 19V5l-9 7 9 7zm11 0V5l-9 7 9 7z" />
+            </svg>
           </button>
+
           <button
             onClick={toggle}
-            aria-label={playing ? 'Pause' : 'Play'}
-            className="press grid size-9 shrink-0 place-items-center rounded-full text-lg text-label"
+            aria-label={playing ? "Pause" : "Play"}
+            disabled={queue.length === 0}
+            className="press grid size-9 place-items-center rounded-full text-white hover:bg-white/12 disabled:opacity-35"
           >
-            {playing ? '❚❚' : '▶'}
+            {playing ? (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
+                <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
+              </svg>
+            ) : (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="7 4 20 12 7 20 7 4" />
+              </svg>
+            )}
           </button>
+
           <button
             onClick={() => step(1)}
             aria-label="Next"
-            className="press hidden shrink-0 text-lg text-label-2 hover:text-label sm:block"
+            disabled={queue.length === 0}
+            className="press grid size-8 place-items-center rounded-full text-white/95 hover:bg-white/10 disabled:opacity-35"
           >
-            ⏭
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M13 5v14l9-7-9-7zM2 5v14l9-7-9-7z" />
+            </svg>
           </button>
 
-          {song.coverUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={song.coverUrl} alt="" className="size-11 shrink-0 rounded-[var(--r-sm)] object-cover" />
-          ) : (
-            <span className="grid size-11 shrink-0 place-items-center rounded-[var(--r-sm)] bg-surface-2 text-label-4">
-              ♪
-            </span>
-          )}
-
-          <div className="hidden min-w-0 max-w-[180px] md:block">
-            <p className="t-caption truncate font-medium">{song.title}</p>
-            <p className="t-caption-2 truncate text-label-3">{song.artist}</p>
-          </div>
-        </div>
-
-        <div className="hidden flex-[2] items-center gap-2 sm:flex">
-          <span className="t-caption-2 tabular w-9 shrink-0 text-right text-label-3">{fmtTime(progress)}</span>
-          <div
-            role="slider"
-            tabIndex={0}
-            aria-label="Seek"
-            aria-valuemin={0}
-            aria-valuemax={Math.round(duration)}
-            aria-valuenow={Math.round(progress)}
-            onPointerDown={(e) => {
-              setScrubbing(true);
-              seekTo(e.clientX, e.currentTarget);
-            }}
-            onPointerUp={(e) => {
-              seekTo(e.clientX, e.currentTarget);
-              setScrubbing(false);
-            }}
-            onKeyDown={(e) => {
-              const audio = audioRef.current;
-              if (!audio) return;
-              if (e.key === 'ArrowRight') {
-                audio.currentTime = Math.min(duration, audio.currentTime + 5);
-                setProgress(audio.currentTime);
-              }
-              if (e.key === 'ArrowLeft') {
-                audio.currentTime = Math.max(0, audio.currentTime - 5);
-                setProgress(audio.currentTime);
-              }
-              if (e.key === ' ') {
-                e.preventDefault();
-                toggle();
-              }
-            }}
-            className="group h-1 flex-1 cursor-pointer rounded-full bg-label-4"
-          >
-            <div className="h-full rounded-full bg-label transition-none" style={{ width: `${pct}%` }} />
-          </div>
-          <span className="t-caption-2 tabular w-9 shrink-0 text-label-3">-{fmtTime(Math.max(0, duration - progress))}</span>
-        </div>
-
-        <div className="flex flex-1 items-center justify-end gap-3">
           <button
-            onClick={() => setRepeat((r) => (r === 'all' ? 'off' : 'all'))}
-            aria-pressed={repeat === 'all'}
+            onClick={() => setRepeat((r) => (r === "all" ? "off" : "all"))}
+            aria-pressed={repeat === "all"}
             aria-label="Repeat"
-            className={`press hidden text-sm sm:block ${repeat === 'all' ? 'text-accent-text' : 'text-label-3'}`}
+            title="Repeat"
+            className={`press hidden size-7 place-items-center rounded-full transition-colors hover:bg-white/10 sm:grid ${
+              repeat === "all" ? "text-[var(--tint-text)]" : "text-white/45 hover:text-white/85"
+            }`}
           >
-            ↻
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="17 1 21 5 17 9" />
+              <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+              <polyline points="7 23 3 19 7 15" />
+              <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+            </svg>
           </button>
+        </div>
 
-          <label className="hidden items-center gap-1.5 md:flex">
-            <span className="sr-only">Volume</span>
-            <span aria-hidden className="text-xs text-label-3">
-              ♪
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={volume}
-              onChange={(e) => {
-                const next = Number(e.target.value);
-                setVolume(next);
-                if (audioRef.current) audioRef.current.volume = next;
+        {song ? (
+          <div className="relative flex h-full min-w-0 flex-1 flex-col justify-end pb-[7px] pt-[6px]">
+            <div
+              className={`flex items-center gap-2.5 transition-all duration-200 ease-out ${
+                scrubActive
+                  ? "pointer-events-none -translate-y-1.5 scale-[0.97] opacity-15 blur-[5px]"
+                  : "translate-y-0 scale-100 opacity-100 blur-0"
+              }`}
+            >
+              <button
+                onClick={onOpenFullscreen}
+                aria-label="Open fullscreen player and lyrics"
+                title="Open Fullscreen Lyrics"
+                className="press group relative size-9 shrink-0 overflow-hidden rounded-[7px] bg-white/10 shadow-sm"
+              >
+                {song.coverUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={song.coverUrl} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <span className="grid h-full w-full place-items-center text-sm text-white/60">♪</span>
+                )}
+                <span className="absolute inset-0 grid place-items-center bg-black/55 text-white opacity-0 backdrop-blur-[2px] transition-opacity duration-150 group-hover:opacity-100">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="15 3 21 3 21 9" />
+                    <polyline points="9 21 3 21 3 15" />
+                    <line x1="21" y1="3" x2="14" y2="10" />
+                    <line x1="3" y1="21" x2="10" y2="14" />
+                  </svg>
+                </span>
+              </button>
+
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-semibold leading-[1.2] text-white">{song.title}</p>
+                <p className="mt-0.5 truncate text-[11.5px] leading-[1.2] text-white/65">
+                  {song.artist}
+                  {song.album && song.album !== "Unknown Album" ? ` — ${song.album}` : ""}
+                </p>
+              </div>
+            </div>
+
+            <div
+              aria-hidden={!scrubActive}
+              className={`pointer-events-none absolute inset-x-0 bottom-[19px] flex items-center justify-between transition-all duration-200 ease-out ${
+                scrubActive ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"
+              }`}
+            >
+              <span className="tabular text-[13px] font-semibold tracking-tight text-white drop-shadow-sm">
+                {fmtTime(progress)}
+              </span>
+              <span className="tabular text-[13px] font-semibold tracking-tight text-white/85 drop-shadow-sm">
+                -{fmtTime(Math.max(0, duration - progress))}
+              </span>
+            </div>
+
+            <div
+              role="slider"
+              tabIndex={0}
+              aria-label="Seek"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(duration)}
+              aria-valuenow={Math.round(progress)}
+              onPointerEnter={() => setScrubHover(true)}
+              onPointerLeave={() => {
+                if (!scrubbing) setScrubHover(false);
               }}
-              className="w-20 accent-[var(--label)]"
-            />
-          </label>
-
-          <div className="t-caption tabular hidden text-label-3 sm:block">
-            {currentIndex + 1} / {queue.length}
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setScrubbing(true);
+                seekTo(e.clientX, e.currentTarget);
+              }}
+              onPointerMove={(e) => {
+                if (scrubbing) seekTo(e.clientX, e.currentTarget);
+              }}
+              onPointerUp={(e) => {
+                seekTo(e.clientX, e.currentTarget);
+                setScrubbing(false);
+                setScrubHover(false);
+              }}
+              className="mt-1 flex h-[10px] cursor-pointer items-end"
+            >
+              <div
+                className={`relative w-full overflow-hidden rounded-full bg-white/25 transition-all duration-200 ease-out ${
+                  scrubActive ? "h-[7px]" : "h-[2.5px]"
+                }`}
+              >
+                <div className="h-full rounded-full bg-white" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
           </div>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center justify-center gap-2 text-white/45">
+            <span className="text-base text-[var(--tint-text)]">♪</span>
+            <span className="truncate text-xs font-medium">OTO Music · Pick a track to listen</span>
+          </div>
+        )}
+
+        <div ref={volumeWrapRef} className="flex shrink-0 items-center gap-1">
+          {volumeOpen ? (
+            <div
+              className="flex items-center gap-2.5 rounded-full border border-white/18 bg-white/[0.09] px-3 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-200"
+              style={{ animation: "oto-view-in 180ms var(--ease-enter) both" }}
+            >
+              <div
+                role="slider"
+                tabIndex={0}
+                aria-label="Volume"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(volume * 100)}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const next = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+                  setVolume(next);
+                  if (audioRef.current) audioRef.current.volume = next;
+                }}
+                onPointerMove={(e) => {
+                  if (e.buttons !== 1) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const next = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+                  setVolume(next);
+                  if (audioRef.current) audioRef.current.volume = next;
+                }}
+                className="h-[6px] w-20 cursor-pointer overflow-hidden rounded-full bg-white/25"
+              >
+                <div className="h-full rounded-full bg-white" style={{ width: `${Math.round(volume * 100)}%` }} />
+              </div>
+              <button
+                onClick={() => setVolumeOpen(false)}
+                aria-label="Close volume slider"
+                className="press text-white/95 hover:text-white"
+              >
+                <svg className="size-4" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
+                </svg>
+              </button>
+            </div>
+          ) : (
+            <>
+              <button
+                onClick={() => onToggleRightPanel("lyrics")}
+                aria-pressed={rightPanel === "lyrics"}
+                aria-label="Lyrics"
+                title="Lyrics"
+                className={`press grid size-8 place-items-center rounded-full transition-colors hover:bg-white/10 ${
+                  rightPanel === "lyrics" ? "bg-white/15 text-[var(--tint-text)]" : "text-white/80 hover:text-white"
+                }`}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                  <path d="M9 10h.01M14 10h.01" strokeWidth="3" />
+                </svg>
+              </button>
+
+              <button
+                onClick={() => onToggleRightPanel("queue")}
+                aria-pressed={rightPanel === "queue"}
+                aria-label="Playing Next Queue"
+                title="Playing Next"
+                className={`press grid size-8 place-items-center rounded-full transition-colors hover:bg-white/10 ${
+                  rightPanel === "queue" ? "bg-white/15 text-[#0a84ff]" : "text-white/80 hover:text-white"
+                }`}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                  <line x1="9" y1="6" x2="20" y2="6" />
+                  <line x1="9" y1="12" x2="20" y2="12" />
+                  <line x1="9" y1="18" x2="20" y2="18" />
+                  <circle cx="4.5" cy="6" r="1.2" fill="currentColor" stroke="none" />
+                  <circle cx="4.5" cy="12" r="1.2" fill="currentColor" stroke="none" />
+                  <circle cx="4.5" cy="18" r="1.2" fill="currentColor" stroke="none" />
+                </svg>
+              </button>
+
+              <button
+                onClick={() => setVolumeOpen(true)}
+                aria-expanded={volumeOpen}
+                aria-label="Volume"
+                title="Volume"
+                className="press grid size-8 place-items-center rounded-full text-white/85 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <svg className="size-4" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
+                </svg>
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

@@ -1,15 +1,17 @@
-'use client';
+"use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, setAccessKey, getAccessKey } from '@/lib/client';
-import { ToastProvider, useToast } from './Toast';
-import Sidebar, { type LibraryView } from './shell/Sidebar';
-import TrackList from './shell/TrackList';
-import NowPlaying from './shell/NowPlaying';
-import PlayBar from './shell/PlayBar';
-import AddMusicSheet from './shell/AddMusicSheet';
-import { EditModal, ConfirmModal } from './Modals';
-import type { DownloadTask, Song } from './types';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, setAccessKey, getAccessKey } from "@/lib/client";
+import { ToastProvider, useToast } from "./Toast";
+import Sidebar, { type LibraryView } from "./shell/Sidebar";
+import HomeView from "./shell/HomeView";
+import TrackList from "./shell/TrackList";
+import DownloadView from "./shell/DownloadView";
+import PlayBar, { type RightPanelMode } from "./shell/PlayBar";
+import RightDrawer from "./shell/RightDrawer";
+import FullscreenPlayer from "./shell/FullscreenPlayer";
+import { EditModal, ConfirmModal } from "./Modals";
+import type { DownloadTask, Song } from "./types";
 
 interface MusicAppProps {
   initialSongs: Song[];
@@ -33,19 +35,23 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const [hasKey, setHasKey] = useState(false);
   const [songs, setSongs] = useState<Song[]>(initialSongs);
   const [syncedAt, setSyncedAt] = useState(generatedAt);
-  const [view, setView] = useState<LibraryView>('songs');
+  const [view, setView] = useState<LibraryView>("home");
+  const [playlistMap, setPlaylistMap] = useState<Record<string, string[]>>(playlists);
   const [playlist, setPlaylist] = useState<string | null>(null);
+  const [customQueue, setCustomQueue] = useState<Song[] | null>(null);
   const [tasks, setTasks] = useState<DownloadTask[]>([]);
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [playing, setPlaying] = useState(false);
+  const [shuffle, setShuffle] = useState(false);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(0.85);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [rightPanel, setRightPanel] = useState<RightPanelMode>("none");
   const [editing, setEditing] = useState<Song | null>(null);
   const [deleting, setDeleting] = useState<Song | null>(null);
-  const [addOpen, setAddOpen] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Adopt ?key= once, then strip it so the token does not linger in history.
   useEffect(() => {
     if (!initialKey) {
       setHasKey(Boolean(getAccessKey()));
@@ -54,23 +60,23 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     setAccessKey(initialKey);
     setHasKey(true);
     const url = new URL(window.location.href);
-    url.searchParams.delete('key');
-    window.history.replaceState({}, '', url.pathname + url.search);
+    url.searchParams.delete("key");
+    window.history.replaceState({}, "", url.pathname + url.search);
   }, [initialKey]);
 
   const refreshLibrary = useCallback(async () => {
     try {
-      const catalog = await api<{ songs: Song[]; generatedAt: number }>('/api/songs?refresh=1');
+      const catalog = await api<{ songs: Song[]; generatedAt: number }>("/api/songs?refresh=1");
       setSongs(catalog.songs);
       setSyncedAt(catalog.generatedAt);
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Failed to refresh library', 'error');
+      toast(error instanceof Error ? error.message : "Failed to refresh library", "error");
     }
   }, [toast]);
 
   const refreshTasks = useCallback(async () => {
     try {
-      const result = await api<{ tasks: DownloadTask[] }>('/api/tasks');
+      const result = await api<{ tasks: DownloadTask[] }>("/api/tasks");
       setTasks(result.tasks);
     } catch {
       /* transient */
@@ -79,7 +85,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
 
   useEffect(() => {
     const active = tasks.some(
-      (t) => t.status === 'queued' || t.status === 'downloading' || t.status === 'tagging',
+      (t) => t.status === "queued" || t.status === "downloading" || t.status === "tagging",
     );
     if (!active) {
       if (pollRef.current) {
@@ -98,70 +104,133 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     };
   }, [tasks, refreshTasks]);
 
-  const doneCount = tasks.filter((t) => t.status === 'done').length;
+  const doneCount = tasks.filter((t) => t.status === "done").length;
   const prevDone = useRef(doneCount);
   useEffect(() => {
     if (doneCount > prevDone.current) void refreshLibrary();
     prevDone.current = doneCount;
   }, [doneCount, refreshLibrary]);
 
-  // The visible queue follows the sidebar selection, so "next" never jumps to a
-  // track that is not on screen.
-  const queue = useMemo(() => {
+  const libraryQueue = useMemo(() => {
     if (!playlist) return songs;
-    const ids = new Set(playlists[playlist] ?? []);
+    const ids = new Set(playlistMap[playlist] ?? []);
     return songs.filter((s) => ids.has(s.id));
-  }, [songs, playlists, playlist]);
+  }, [songs, playlistMap, playlist]);
 
-  const visibleSongs = queue;
+  const queue = customQueue ?? libraryQueue;
+  const visibleSongs = libraryQueue;
   const current = currentIndex >= 0 ? queue[currentIndex] : undefined;
   const isPlayingCurrent = Boolean(current) && playing;
+  const upNext = currentIndex >= 0 ? queue.slice(currentIndex + 1, currentIndex + 12) : [];
 
   function play(song: Song) {
-    const idx = queue.findIndex((s) => s.id === song.id);
+    setCustomQueue(null);
+    const idx = libraryQueue.findIndex((s) => s.id === song.id);
     if (idx >= 0) setCurrentIndex(idx);
   }
 
-  const onTimeUpdate = useCallback((p: number, d: number, isPlaying: boolean) => {
+  function playAlbum(albumSongs: Song[]) {
+    if (albumSongs.length === 0) return;
+    setCustomQueue(albumSongs);
+    setCurrentIndex(0);
+  }
+
+  function shuffleAll() {
+    if (songs.length === 0) return;
+    const copy = [...songs];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    setCustomQueue(copy);
+    setCurrentIndex(0);
+  }
+
+  const onTimeUpdate = useCallback((p: number, d: number, isPlaying: boolean, vol: number) => {
     setProgress(p);
     setDuration(d);
     setPlaying(isPlaying);
+    setVolume(vol);
   }, []);
+
+  async function savePlaylists(next: Record<string, string[]>, okMsg: string) {
+    try {
+      const saved = await api<Record<string, string[]>>("/api/playlists", {
+        method: "PUT",
+        body: JSON.stringify(next),
+      });
+      setPlaylistMap(saved);
+      toast(okMsg, "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Playlist update failed", "error");
+    }
+  }
+
+  async function handleCreatePlaylist(name: string) {
+    if (playlistMap[name]) {
+      setPlaylist(name);
+      setView("songs");
+      return;
+    }
+    const next = { ...playlistMap, [name]: [] };
+    await savePlaylists(next, `Created playlist “${name}”`);
+    setPlaylist(name);
+    setView("songs");
+  }
+
+  async function handleAddToPlaylist(plName: string, song: Song) {
+    const existing = playlistMap[plName] ?? [];
+    if (existing.includes(song.id)) {
+      toast(`Already in “${plName}”`, "warning");
+      return;
+    }
+    const next = { ...playlistMap, [plName]: [...existing, song.id] };
+    await savePlaylists(next, `Added to “${plName}”`);
+  }
 
   async function handleDelete(song: Song) {
     try {
-      await api('/api/delete', { method: 'POST', body: JSON.stringify({ filename: `${song.id}.mp3` }) });
-      toast('Deleted', 'success');
+      await api("/api/delete", { method: "POST", body: JSON.stringify({ filename: `${song.id}.mp3` }) });
+      toast("Deleted", "success");
       setDeleting(null);
       await refreshLibrary();
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Delete failed', 'error');
+      toast(error instanceof Error ? error.message : "Delete failed", "error");
     }
   }
 
   async function handleEnrich(song: Song) {
     try {
       const result = await api<{ applied: boolean; bestConfidence: number; candidates: unknown[] }>(
-        '/api/enrich',
-        { method: 'POST', body: JSON.stringify({ filename: `${song.id}.mp3`, apply: true }) },
+        "/api/enrich",
+        { method: "POST", body: JSON.stringify({ filename: `${song.id}.mp3`, apply: true }) },
       );
-      if (result.applied) toast('Metadata updated', 'success');
-      else toast(`No confident match (best ${result.bestConfidence}/90)`, 'warning');
+      if (result.applied) toast("Metadata updated", "success");
+      else toast(`No confident match (best ${result.bestConfidence}/90)`, "warning");
       if (result.applied) await refreshLibrary();
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Enrich failed', 'error');
+      toast(error instanceof Error ? error.message : "Enrich failed", "error");
     }
   }
 
   const missingBinaries = Object.entries(binaries).filter(([, v]) => !v).map(([k]) => k);
-  const downloadActive = tasks.some((t) => t.status === 'queued' || t.status === 'downloading');
+  const downloadActive = tasks.some((t) => t.status === "queued" || t.status === "downloading");
+
+  const mobileTabs: Array<{ id: LibraryView; label: string }> = [
+    { id: "home", label: "Home" },
+    { id: "recent", label: "Recent" },
+    { id: "artists", label: "Artists" },
+    { id: "albums", label: "Albums" },
+    { id: "songs", label: "Songs" },
+    { id: "download", label: "+ Add" },
+  ];
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-base text-label">
       {authRequired && !hasKey && (
         <p
           role="alert"
-          className="t-caption shrink-0 border-b border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-4 py-1.5 text-[var(--warning)]"
+          className="t-caption shrink-0 border-b border-[color-mix(in_srgb,var(--warning)_25%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-4 py-1 text-[var(--warning)]"
         >
           <span aria-hidden>! </span>
           Read-only: open <code className="font-mono">/?key=&lt;token&gt;</code> once to enable downloads and edits.
@@ -171,12 +240,35 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       {missingBinaries.length > 0 && (
         <p
           role="alert"
-          className="t-caption shrink-0 border-b border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-4 py-1.5 text-[var(--warning)]"
+          className="t-caption shrink-0 border-b border-[color-mix(in_srgb,var(--warning)_25%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-4 py-1 text-[var(--warning)]"
         >
           <span aria-hidden>! </span>
-          Missing binaries: {missingBinaries.join(', ')}
+          Missing binaries: {missingBinaries.join(", ")}
         </p>
       )}
+
+      <nav
+        aria-label="Mobile navigation"
+        className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[var(--sep)] bg-[#141416] px-3 py-2 md:hidden"
+      >
+        {mobileTabs.map((tab) => {
+          const active = !playlist && view === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => {
+                setPlaylist(null);
+                setView(tab.id);
+              }}
+              className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                active ? "bg-[var(--tint)] text-white" : "bg-white/8 text-label-2"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </nav>
 
       <div className="relative flex min-h-0 flex-1">
         <Sidebar
@@ -186,59 +278,109 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           onView={setView}
           onPlaylist={(p) => {
             setPlaylist(p);
-            if (p) setView('songs');
+            if (p) setView("songs");
           }}
-          playlists={Object.keys(playlists)}
-          onOpenDownload={() => setAddOpen(true)}
+          playlists={Object.keys(playlistMap)}
+          onCreatePlaylist={(name) => void handleCreatePlaylist(name)}
+          onOpenDownload={() => {
+            setPlaylist(null);
+            setView("download");
+          }}
           downloadActive={downloadActive}
         />
 
-        <TrackList
-          songs={visibleSongs}
-          view={view}
-          playlist={playlist}
-          currentId={current?.id}
-          playing={isPlayingCurrent}
-          onPlay={play}
-          onEdit={setEditing}
-          onDelete={setDeleting}
-          onEnrich={(s) => void handleEnrich(s)}
-          onClearPlaylist={() => setPlaylist(null)}
-        />
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          {view === "home" && !playlist ? (
+            <HomeView
+              songs={songs}
+              currentId={current?.id}
+              playing={isPlayingCurrent}
+              onPlay={play}
+              onPlayAlbum={playAlbum}
+              onShuffleAll={shuffleAll}
+              onNavigate={(v) => setView(v)}
+            />
+          ) : view === "download" && !playlist ? (
+            <DownloadView
+              tasks={tasks}
+              onRefreshTasks={() => void refreshTasks()}
+              onLibraryChanged={() => void refreshLibrary()}
+            />
+          ) : (
+            <TrackList
+              songs={visibleSongs}
+              view={view}
+              playlist={playlist}
+              currentId={current?.id}
+              playing={isPlayingCurrent}
+              onPlay={play}
+              onEdit={setEditing}
+              onDelete={setDeleting}
+              onEnrich={(s) => void handleEnrich(s)}
+              onClearPlaylist={() => setPlaylist(null)}
+              playlistNames={Object.keys(playlistMap)}
+              onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
+            />
+          )}
 
-        <NowPlaying
+          <PlayBar
+            queue={queue}
+            currentIndex={currentIndex}
+            shuffle={shuffle}
+            rightPanel={rightPanel}
+            onToggleRightPanel={(panel) => setRightPanel((prev) => (prev === panel ? "none" : panel))}
+            onToggleShuffle={() => setShuffle((s) => !s)}
+            onIndexChange={setCurrentIndex}
+            onOpenFullscreen={() => {
+              if (current) setFullscreen(true);
+            }}
+            onTimeUpdate={onTimeUpdate}
+          />
+        </div>
+
+        {rightPanel !== "none" && (
+          <RightDrawer
+            mode={rightPanel}
+            song={current}
+            upNext={upNext}
+            progress={progress}
+            duration={duration || current?.duration || 0}
+            onSelectSong={(s) => {
+              const idx = queue.findIndex((item) => item.id === s.id);
+              if (idx >= 0) setCurrentIndex(idx);
+            }}
+            onSeek={(seconds) => window.dispatchEvent(new CustomEvent("oto:seek", { detail: seconds }))}
+            onOpenFullscreen={() => {
+              if (current) setFullscreen(true);
+            }}
+            onClose={() => setRightPanel("none")}
+          />
+        )}
+      </div>
+
+      {fullscreen && current && (
+        <FullscreenPlayer
           song={current}
+          upNext={upNext}
           playing={isPlayingCurrent}
+          shuffle={shuffle}
           progress={progress}
-          duration={duration || current?.duration || 0}
-          onSeek={(seconds) => {
-            // Seeking is owned by the audio element; expose it through a ref-free
-            // contract by dispatching a custom event the bar listens to.
-            window.dispatchEvent(new CustomEvent('oto:seek', { detail: seconds }));
+          duration={duration || current.duration || 0}
+          volume={volume}
+          onClose={() => setFullscreen(false)}
+          onTogglePlay={() => window.dispatchEvent(new CustomEvent("oto:toggle"))}
+          onToggleShuffle={() => setShuffle((s) => !s)}
+          onNext={() => window.dispatchEvent(new CustomEvent("oto:step", { detail: 1 }))}
+          onPrev={() => window.dispatchEvent(new CustomEvent("oto:step", { detail: -1 }))}
+          onSeek={(seconds) => window.dispatchEvent(new CustomEvent("oto:seek", { detail: seconds }))}
+          onVolume={(vol) => window.dispatchEvent(new CustomEvent("oto:volume", { detail: vol }))}
+          onSelectSong={(s) => {
+            const idx = queue.findIndex((item) => item.id === s.id);
+            if (idx >= 0) setCurrentIndex(idx);
           }}
-          onToggle={() => window.dispatchEvent(new CustomEvent('oto:toggle'))}
-          onNext={() => setCurrentIndex((i) => (i + 1 < queue.length ? i + 1 : i))}
-          onPrev={() => setCurrentIndex((i) => (i - 1 >= 0 ? i - 1 : i))}
-        />
-      </div>
-
-      <div className="relative shrink-0" style={{ height: 72 }}>
-        <PlayBar
-          queue={queue}
-          currentIndex={currentIndex}
-          onIndexChange={setCurrentIndex}
-          onTimeUpdate={onTimeUpdate}
-        />
-      </div>
-
-      {addOpen && (
-        <AddMusicSheet
-          tasks={tasks}
-          onClose={() => setAddOpen(false)}
-          onRefreshTasks={() => void refreshTasks()}
-          onLibraryChanged={() => void refreshLibrary()}
         />
       )}
+
       {editing && <EditModal song={editing} onClose={() => setEditing(null)} onSaved={() => void refreshLibrary()} />}
       {deleting && (
         <ConfirmModal
@@ -251,7 +393,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
         />
       )}
 
-      <p className="sr-only">
+      <p className="sr-only" suppressHydrationWarning>
         Library synced at {new Date(syncedAt).toLocaleString()}
       </p>
     </div>
