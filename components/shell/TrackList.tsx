@@ -103,8 +103,8 @@ export default function TrackList({
 
   return (
     <section className="flex min-w-0 flex-1 flex-col overflow-hidden" aria-label="Tracks">
-      <header className="shrink-0 border-b border-[var(--sep)] px-6 pb-3" style={{ paddingTop: 'max(var(--space-4), env(safe-area-inset-top))' }}>
-        <div className="flex flex-wrap items-end justify-between gap-3">
+      <header className="shrink-0 border-b border-[var(--sep)] px-4 pb-3 md:px-6" style={{ paddingTop: 'max(var(--space-4), env(safe-area-inset-top))' }}>
+        <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div className="min-w-0">
             <h1 className="t-title-1 truncate font-bold">{heading}</h1>
             <p className="t-caption tabular mt-0.5 text-label-3">
@@ -120,27 +120,53 @@ export default function TrackList({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search"
-              aria-label="Search tracks"
-              className="t-subheadline h-8 w-40 rounded-full border border-[var(--sep-glass)] bg-surface px-3.5 outline-none placeholder:text-label-3 focus:border-[var(--tint)] sm:w-56"
-            />
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as SortKey)}
-              aria-label="Sort tracks"
-              className="t-subheadline h-8 rounded-full border border-[var(--sep-glass)] bg-surface px-3 outline-none focus:border-[var(--tint)]"
-            >
-              <option value="default">Default</option>
-              <option value="title">Title</option>
-              <option value="artist">Artist</option>
-              <option value="album">Album</option>
-              <option value="year">Year</option>
-              <option value="duration">Time</option>
-            </select>
+          <div className="flex w-full items-center gap-2.5 md:w-auto">
+            <div className="relative min-w-0 flex-1 md:w-56 md:flex-none">
+              <svg
+                className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-label-3"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search"
+                aria-label="Search tracks"
+                className="t-subheadline h-9 w-full rounded-full border border-[var(--sep-glass)] bg-surface pl-8 pr-3.5 outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
+              />
+            </div>
+            <div className="relative shrink-0">
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as SortKey)}
+                aria-label="Sort tracks"
+                className="t-subheadline h-9 appearance-none rounded-full border border-[var(--sep-glass)] bg-surface pl-3.5 pr-8 font-medium text-label outline-none focus:border-[var(--tint)]"
+              >
+                <option value="default">Default</option>
+                <option value="title">Title</option>
+                <option value="artist">Artist</option>
+                <option value="album">Album</option>
+                <option value="year">Year</option>
+                <option value="duration">Time</option>
+              </select>
+              <svg
+                className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-label-3"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </div>
           </div>
         </div>
       </header>
@@ -155,7 +181,7 @@ export default function TrackList({
         </div>
       ) : (
         <>
-          <div className="t-caption-2 flex shrink-0 items-center gap-3 border-b border-[var(--sep)] px-6 py-1.5 uppercase tracking-[var(--tracking-caption)] text-label-3">
+          <div className="t-caption-2 hidden shrink-0 items-center gap-3 border-b border-[var(--sep)] px-6 py-1.5 uppercase tracking-[var(--tracking-caption)] text-label-3 md:flex">
             <span className="w-6 shrink-0 text-right">#</span>
             <span className="w-10 shrink-0" />
             <span className="min-w-0 flex-1">Song</span>
@@ -164,14 +190,14 @@ export default function TrackList({
             <span className="w-6 shrink-0" />
           </div>
 
-          <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin" style={{ scrollbarGutter: "stable" }}>
+          <div ref={scrollRef} className="no-scrollbar md:scrollbar-thin flex-1 overflow-y-auto">
             <ul role="list" className="cascade pb-36 md:pb-28">
               {visible.map((song, index) => {
                 const active = song.id === currentId;
                 return (
                   <li key={song.id} style={{ ["--i" as string]: Math.min(index, 12) }} className="group relative">
                     <div
-                      className={`flex items-center gap-3 px-6 py-[6px] transition-colors duration-[var(--dur-fast)] ${
+                      className={`flex items-center gap-3 border-b border-white/[0.06] px-4 py-2 transition-colors duration-[var(--dur-fast)] md:border-0 md:px-6 md:py-[6px] ${
                         active ? 'bg-[color-mix(in_srgb,var(--tint)_16%,transparent)]' : 'hover:bg-label-4'
                       }`}
                     >
@@ -180,7 +206,7 @@ export default function TrackList({
                         target, so hover-only affordances never become the only way
                         to start a track (keyboard and touch have no hover).
                       */}
-                      <span aria-hidden className="t-caption tabular w-6 shrink-0 text-right text-label-3">
+                      <span aria-hidden className="t-caption tabular hidden w-6 shrink-0 text-right text-label-3 md:inline-block">
                         {active && playing ? '▶' : index + 1}
                       </span>
 
@@ -217,7 +243,7 @@ export default function TrackList({
                         {song.album !== 'Unknown Album' ? song.album : '—'}
                       </span>
 
-                      <span className="t-caption tabular w-12 shrink-0 text-right text-label-3">
+                      <span className="t-caption tabular hidden w-12 shrink-0 text-right text-label-3 md:inline-block">
                         {fmtTime(song.duration)}
                       </span>
 
