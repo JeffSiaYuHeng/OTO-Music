@@ -74,11 +74,11 @@ export default function TrackList({
         rows.sort((a, b) => b.duration - a.duration);
         break;
       default:
+        // "Default" is the order the server sent: an imported playlist order
+        // when one is saved, otherwise the catalog order. Sorting here would
+        // silently discard that, so only the explicitly time-based view sorts.
         if (view === 'recent') rows.sort((a, b) => b.addedAt - a.addedAt);
-        else if (view === 'albums')
-          rows.sort((a, b) => a.album.localeCompare(b.album) || (a.trackNumber ?? 0) - (b.trackNumber ?? 0));
-        else if (view === 'artists') rows.sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
-        else rows.sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
+        break;
     }
     return rows;
   }, [songs, query, sort, view]);
