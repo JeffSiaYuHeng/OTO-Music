@@ -44,7 +44,22 @@ export default function TrackList({
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('default');
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [sortOpen, setSortOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!sortOpen) return;
+    const onDown = () => setSortOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSortOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [sortOpen]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -141,31 +156,84 @@ export default function TrackList({
                 className="t-subheadline h-9 w-full rounded-[11px] border border-white/[0.07] bg-white/[0.08] pl-8 pr-3.5 text-label outline-none transition-colors placeholder:text-label-3 focus:border-white/25 focus:bg-white/[0.11]"
               />
             </div>
-            <div className="relative shrink-0">
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value as SortKey)}
+            <div className="relative shrink-0" onPointerDown={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setSortOpen((v) => !v)}
+                aria-haspopup="listbox"
+                aria-expanded={sortOpen}
                 aria-label="Sort tracks"
-                className="t-subheadline h-9 appearance-none rounded-[11px] border border-white/[0.07] bg-white/[0.08] pl-3 pr-7 font-medium text-label outline-none transition-colors hover:bg-white/[0.12] focus:border-white/25"
+                className="t-subheadline press flex h-9 items-center gap-1.5 rounded-[11px] border border-white/[0.07] bg-white/[0.08] px-3 font-medium text-label outline-none transition-colors hover:bg-white/[0.12] focus-visible:border-white/25"
               >
-                <option value="default">Default</option>
-                <option value="title">Title</option>
-                <option value="artist">Artist</option>
-                <option value="album">Album</option>
-                <option value="year">Year</option>
-                <option value="duration">Time</option>
-              </select>
-              <svg
-                className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-label-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
+                <span>
+                  {{
+                    default: 'Default',
+                    title: 'Title',
+                    artist: 'Artist',
+                    album: 'Album',
+                    year: 'Year',
+                    duration: 'Time',
+                  }[sort]}
+                </span>
+                <svg
+                  className={`size-3.5 text-label-3 transition-transform duration-200 ${sortOpen ? 'rotate-180' : ''}`}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+
+              {sortOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Sort order"
+                  className="oto-glass absolute right-0 top-[calc(100%+6px)] z-30 w-40 overflow-hidden rounded-[16px] p-1 text-white"
+                  style={{
+                    transformOrigin: 'top right',
+                    animation: 'oto-menu-in 220ms cubic-bezier(0.32, 0.72, 0, 1) both',
+                  }}
+                >
+                  {(
+                    [
+                      ['default', 'Default'],
+                      ['title', 'Title'],
+                      ['artist', 'Artist'],
+                      ['album', 'Album'],
+                      ['year', 'Year'],
+                      ['duration', 'Time'],
+                    ] as const
+                  ).map(([val, label]) => {
+                    const selected = sort === val;
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          setSort(val);
+                          setSortOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-[11px] px-3 py-2 text-left text-[13px] transition-colors ${
+                          selected ? 'bg-white/14 font-semibold text-white' : 'text-white/80 hover:bg-white/10 hover:text-white'
+                        }`}
+                      >
+                        <span>{label}</span>
+                        {selected && (
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
