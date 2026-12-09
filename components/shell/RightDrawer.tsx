@@ -42,16 +42,26 @@ export default function RightDrawer({
   const [loading, setLoading] = useState(false);
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
+  // Destructure the fields the request needs. Depending on the `song` object
+  // itself would retrigger the fetch on every render, because the player hands
+  // down a new object each time.
+  const songId = song?.id;
+  const songTitle = song?.title;
+  const songArtist = song?.artist;
+  const songAlbum = song?.album;
+  const songDuration = song?.duration;
+  const seekDuration = duration;
+
   useEffect(() => {
-    if (mode !== "lyrics" || !song) return;
+    if (mode !== "lyrics" || !songId || !songTitle) return;
     let cancelled = false;
     setLoading(true);
     const params = new URLSearchParams({
-      id: song.id,
-      title: song.title,
-      artist: song.artist || "",
-      album: song.album || "",
-      duration: String(Math.round(duration || song.duration || 0)),
+      id: songId,
+      title: songTitle,
+      artist: songArtist || "",
+      album: songAlbum || "",
+      duration: String(Math.round(seekDuration || songDuration || 0)),
     });
     fetch(`/api/lyrics?${params.toString()}`)
       .then((r) => r.json())
@@ -67,7 +77,7 @@ export default function RightDrawer({
     return () => {
       cancelled = true;
     };
-  }, [mode, song?.id, song?.title, song?.artist, song?.album, song?.duration, duration]);
+  }, [mode, songId, songTitle, songArtist, songAlbum, songDuration, seekDuration]);
 
   const activeIdx = useMemo(() => {
     if (!lyrics?.lines?.length) return -1;
