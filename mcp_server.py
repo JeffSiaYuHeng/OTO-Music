@@ -105,6 +105,67 @@ TOOLS = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "oto_library_stats",
+        "description": "Library health: track count, and how many lack genre / album / year / track number.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "oto_find_duplicates",
+        "description": "Check whether tracks already exist in the library before downloading them.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "queries": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "One or more 'Artist - Title' strings",
+                }
+            },
+            "required": ["queries"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "oto_enrich_metadata",
+        "description": "Fill missing genre/album/year for one track, or run a sweep. Use infer=true to fill genres from album/artist evidence already in the library (no network).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "filename": {"type": "string", "description": "One track, e.g. 'Artist - Title.mp3'"},
+                "all": {"type": "boolean", "description": "Sweep every track that is missing metadata"},
+                "infer": {"type": "boolean", "description": "Infer genres from library evidence only, no network calls"},
+                "limit": {"type": "integer", "description": "Cap the sweep size"},
+                "apply": {"type": "boolean", "description": "Actually write the tags (default false = dry run)"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "oto_set_order",
+        "description": "Read or replace the library display order. Pass entries to import a source playlist order; pass clear=true to restore the default.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["get", "set", "clear"]},
+                "source": {"type": "string", "description": "Label for the imported list"},
+                "entries": {
+                    "type": "array",
+                    "description": "Ordered list; each item needs title and artist",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string"},
+                            "artist": {"type": "string"},
+                        },
+                        "required": ["title"],
+                    },
+                },
+            },
+            "required": ["action"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -169,6 +230,65 @@ def handle_tool(name, args):
             "duration": args.get("duration") or 0,
         })
         return api_call(f"/api/lyrics?{params}")
+
+    if name == "oto_library_stats":
+        err, raw = api_call("/api/songs")
+        if err:
+            return True, raw
+        songs = (json.loads(raw).get("data", {}) or {}).get("songs", [])
+        total = len(songs)
+        if total == 0:
+            return False, json.dumps({"total": 0}, ensure_ascii=False)
+
+        def missing(pred):
+            return sum(1 for s in songs if pred(s))
+
+        stats = {
+            "total": total,
+            "missingGenre": missing(lambda s: not s.get("genre")),
+            "missingAlbum": missing(lambda s: not s.get("album") or s.get("album") == "Unknown Album"),
+            "missingYear": missing(lambda s: not s.get("year")),
+            "missingTrackNumber": missing(lambda s: not s.get("trackNumber")),
+            "distinctArtists": len({s.get("artist") for s in songs}),
+            "distinctAlbums": len({s.get("album") for s in songs if s.get("album") and s.get("album") != "Unknown Album"}),
+        }
+        return False, json.dumps(stats, ensure_ascii=False, indent=2)
+
+    if name == "oto_find_duplicates":
+        queries = args.get("queries") or []
+        if not isinstance(queries, list) or not queries:
+            return True, "queries must be a non-empty array"
+        return api_call("/api/duplicates", method="POST", body={"queries": queries})
+
+    if name == "oto_enrich_metadata":
+        # Dry run by default: a tool call should not silently rewrite tags.
+        body = {"apply": bool(args.get("apply", False)), "fillGapsOnly": True}
+        if args.get("infer"):
+            body = {"infer": True}
+        elif args.get("all"):
+            body["all"] = True
+            if args.get("limit"):
+                body["limit"] = int(args["limit"])
+        elif args.get("filename"):
+            body["filename"] = args["filename"]
+        else:
+            return True, "provide filename, all=true, or infer=true"
+        return api_call("/api/enrich", method="POST", body=body)
+
+    if name == "oto_set_order":
+        action = args.get("action", "get")
+        if action == "get":
+            return api_call("/api/order")
+        if action == "clear":
+            return api_call("/api/order", method="DELETE")
+        entries = args.get("entries") or []
+        if not isinstance(entries, list) or not entries:
+            return True, "entries is required for action=set"
+        return api_call(
+            "/api/order",
+            method="POST",
+            body={"source": args.get("source") or "mcp", "entries": entries},
+        )
 
     return True, f"Unknown tool: {name}"
 

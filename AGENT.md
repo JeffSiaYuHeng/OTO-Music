@@ -57,7 +57,7 @@ lib/                 browser helpers: api client, formatting, media-session
 public/              manifest, service worker, generated icon set
 design/              design.md (rules) + tokens.css (values)
 deploy/              Dockerfile, docker-compose, systemd unit
-scripts/             operational scripts (see §8)
+scripts/             operational scripts (see §9)
 tests/               node:test suites, run with tsx
 legacy/              the original Flask app, kept for reference only
 ```
@@ -162,7 +162,78 @@ alone. YouTube returns nothing for a glued CJK+Latin artist such as
 "庸俗救星Vulgar Savior - Marry Me", and the fallback recovers it.
 
 Text searches seed metadata from the **query**; direct YouTube URLs trust the
-**uploader** (the uploader is authoritative for covers and live takes).
+**uploader** (the uploader is authoritative for covers and live takes) — unless
+that uploader looks like a channel or label, see below.
+
+### Sources and retry order
+
+A text query walks sources in order, and within each source walks the query
+variants from loosest to most specific:
+
+```
+for source in [youtube, soundcloud]:
+    for variant in queryVariants(query):
+        download → validate → accept | discard and continue
+```
+
+The reasoning: a source that cannot find the track at all is worth abandoning
+sooner than one that found the wrong version of it, so all variants are tried
+against a source before moving on.
+
+**A direct URL bypasses all of this.** An explicit link is never second-guessed;
+it is fetched exactly as given.
+
+### Content validation (`src/download/verify.ts`)
+
+A text search can return an entirely different recording that happens to share
+a title — "庸俗救星 - Marry Me" once resolved to a Malay song of the same name,
+and nothing noticed because the download "succeeded".
+
+`verifyDownload` compares what landed against what was asked for:
+
+| Check | Severity | Why |
+| --- | --- | --- |
+| duration differs by > 20 s from the expected value | **fatal** | the strongest available signal |
+| duration < 45 s | **fatal** | a preview clip, not a track |
+| duration > 20 min | **fatal** | a mix or live set, not the track |
+| requested title not contained in the downloaded title | **fatal** | a music-video title adds words around the real title, so containment not equality |
+| artist differs | warning only | channel handles legitimately differ from the act |
+
+Only the fatal cases are retried. Retrying on an artist difference would walk
+every source and still fail, because "mitsumeband" is never going to equal
+"ミツメ".
+
+A rejection throws with a `REJECTED:` prefix so it can be distinguished from a
+real download error; when every candidate is rejected the message says so rather
+than reporting a generic failure. The staged file is deleted, so rejected audio
+never reaches the library.
+
+**Pass `duration` whenever it is known** (`POST /api/download { duration }`) —
+a playlist export already carries it, and it is what would have caught the Malay
+song instantly (300 s vs 226 s).
+
+### Channel-name detection (`looksLikeChannel`)
+
+YouTube uploader names are sometimes a label or handle rather than the act:
+"mitsumeband" instead of ミツメ, "Vulgar Savior" instead of 庸俗救星Vulgar Savior.
+
+The detector enables a provider override; it never blocks the uploader on its
+own. It recognises explicit markers (official / channel / records / VEVO /
+Topic) and run-together lowercase handles. It deliberately does **not** treat a
+bare "music" suffix as a channel, because that is part of real act names
+(Bethel Music, Modern Sky Music).
+
+### Two silent bugs worth remembering
+
+Both were implemented, compiled, and did nothing:
+
+- the validation gate was inserted into `parseProgressLine`'s return instead of
+  `attemptDownload`'s, so the validator was declared but never called
+- the result object was returned anonymously (`return { ... }`), so there was no
+  variable to hand to the validator
+
+Neither showed up until a probe counted how many times the validator actually
+ran. When adding a callback, assert that it is invoked, not just that it exists.
 
 ---
 
@@ -250,7 +321,43 @@ find nothing and look like a broken feature.
 
 ---
 
-## 8. Scripts
+## 8. MCP server
+
+`mcp_server.py` exposes the library to an agent over stdio JSON-RPC (MCP). It is
+a thin client: every tool maps to an HTTP call on the local API, so behaviour
+stays in one place and the server holds no state of its own.
+
+Start it with `python3 mcp_server.py`; it reads `OTO_BASE_URL` (default
+`http://127.0.0.1:3400`) and takes the token from `.settings.json`.
+
+| Tool | Purpose |
+| --- | --- |
+| `oto_list_songs` | search the library by title/artist/album |
+| `oto_search_catalog` | search iTunes for candidates, marking ones already owned |
+| `oto_download_song` | enqueue a download by query or URL |
+| `oto_download_status` | queue state |
+| `oto_playlists` | list / create / delete playlists, add or remove tracks |
+| `oto_lyrics` | time-synced or plain lyrics |
+| `oto_library_stats` | how many tracks lack genre / album / year / track number |
+| `oto_find_duplicates` | check a list of 'Artist - Title' before downloading |
+| `oto_enrich_metadata` | fill missing metadata; `infer` uses library evidence only |
+| `oto_set_order` | read, replace, or clear the display order |
+
+**`oto_enrich_metadata` is a dry run unless `apply: true`.** A tool call should
+not silently rewrite ID3 tags; the caller opts in explicitly.
+
+Test it without an MCP client — it is newline-delimited JSON-RPC:
+
+```bash
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"p","version":"1"}}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"oto_library_stats","arguments":{}}}' \
+  | python3 mcp_server.py
+```
+
+---
+
+## 9. Scripts
 
 | Script | Purpose |
 | --- | --- |
@@ -266,7 +373,7 @@ find nothing and look like a broken feature.
 
 ---
 
-## 9. Verification
+## 10. Verification
 
 Run these before claiming a change works:
 
@@ -304,7 +411,7 @@ artwork entry, and one registered service worker.
 
 ---
 
-## 10. Current state (2026-12)
+## 11. Current state (2026-12)
 
 | Metric | Value |
 | --- | --- |
@@ -325,7 +432,7 @@ spots (independent artists absent from every provider), not pipeline bugs.
 
 ---
 
-## 11. Pitfalls learned the hard way
+## 12. Pitfalls learned the hard way
 
 | Symptom | Cause |
 | --- | --- |
@@ -342,10 +449,13 @@ spots (independent artists absent from every provider), not pipeline bugs.
 | Lock screen shows nothing | Media Session metadata never set |
 | Audio dies when the phone screen locks | `playbackState` not published |
 | "Play button missing" on a phone | mobile shell uses cards, not `Play <title>` rows |
+| Download "succeeds" but it is a different song | no content validation; duration not passed |
+| Validator never fires | gate placed in the wrong function's return |
+| Every source rejected, no useful message | rejection not distinguished from a download error |
 
 ---
 
-## 12. Conventions
+## 13. Conventions
 
 - TypeScript, strict. Imports are extensionless (Next resolves TS directly).
 - API handlers go through `withAuth` (`src/core/api.ts`) for token checks and
