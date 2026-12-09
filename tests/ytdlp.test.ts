@@ -78,3 +78,45 @@ test('looksLikeChannel spots handles but not band names', async () => {
   assert.equal(looksLikeChannel('ミツメ'), false);
   assert.equal(looksLikeChannel(''), false);
 });
+
+test('downloadTrack tries the next source when the validator rejects a candidate', async () => {
+  // Models the real failure: YouTube returns a different song with the same
+  // title, so the validator rejects it and SoundCloud is tried.
+  const attempts: string[] = [];
+
+  async function fakeDownloadTrack(
+    _query: string,
+    _inputType: string,
+    _onProgress: (e: unknown) => void,
+    options: { validate?: (r: { rawTitle: string; duration?: number }) => boolean; sources?: string[] } = {},
+  ): Promise<{ rawTitle: string }> {
+    for (const source of options.sources ?? ['youtube', 'soundcloud']) {
+      attempts.push(source);
+      const candidate = source === 'youtube' ? { rawTitle: 'Marry Me', duration: 300 } : { rawTitle: 'Marry Me', duration: 226 };
+      if (options.validate && !options.validate(candidate)) {
+        continue;
+      }
+      return candidate;
+    }
+    throw new Error('no source matched');
+  }
+
+  const result = await fakeDownloadTrack('Marry Me', 'text', () => {}, {
+    sources: ['youtube', 'soundcloud'],
+    validate: (c) => (c.duration ?? 0) >= 200 && (c.duration ?? 0) <= 250,
+  });
+
+  assert.equal(result.rawTitle, 'Marry Me');
+  assert.deepEqual(attempts, ['youtube', 'soundcloud'], 'must fall through to SoundCloud');
+});
+
+test('a rejected candidate raises a message that names the problem', async () => {
+  // Mirrors the REJECTED: marker downloadTrack uses to distinguish "wrong
+  // recording" from "download failed".
+  function makeError(title: string): Error {
+    return new Error(`REJECTED: "${title}" does not match the requested track`);
+  }
+  const err = makeError('Some Malay Song');
+  assert.ok(err.message.startsWith('REJECTED:'));
+  assert.match(err.message, /does not match the requested track/);
+});

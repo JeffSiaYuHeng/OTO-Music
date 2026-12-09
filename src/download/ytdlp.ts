@@ -62,9 +62,9 @@ export function queryVariants(query: string): string[] {
   return [...variants].filter(Boolean);
 }
 
-function buildTarget(query: string, inputType: string): string {
-  if (inputType === 'youtube') return query;
-  return `ytsearch1:${query}`;
+function buildTarget(query: string, inputType: string, source: Source): string {
+  if (inputType === 'youtube' || /^https?:\/\//.test(query.trim())) return query;
+  return `${searchPrefix(source)}${query}`;
 }
 
 const PROGRESS_RE = /(?:\[download\]\s*)?([\d.]+)%(?:\s+of\s+\S+)?(?:\s+at\s+(\S+))?(?:\s+ETA\s+(\S+))?/;
@@ -95,30 +95,75 @@ export function parseProgressLine(line: string): ProgressEvent | null {
  * Download one track to a staging directory using yt-dlp.
  * Resolves with parsed metadata; rejects on failure or timeout.
  */
+/** Sources tried in order when a text search returns the wrong recording. */
+export type Source = 'youtube' | 'soundcloud';
+
+/**
+ * Reject a candidate before accepting it. Returning false makes downloadTrack
+ * discard the attempt and move on, so a wrong-but-successful download does not
+ * end the search.
+ */
+export type Validator = (result: YtDlpResult) => boolean;
+
+export interface DownloadOptions {
+  /** Reject a result that does not look like the requested track. */
+  validate?: Validator;
+  /** Sources to try, in order. Defaults to YouTube then SoundCloud. */
+  sources?: Source[];
+}
+
+function searchPrefix(source: Source): string {
+  return source === 'soundcloud' ? 'scsearch1:' : 'ytsearch1:';
+}
+
 export async function downloadTrack(
   query: string,
   inputType: string,
   onProgress: (e: ProgressEvent) => void,
+  options: DownloadOptions = {},
 ): Promise<YtDlpResult> {
-  if (inputType === 'youtube') {
-    return attemptDownload(query, inputType, query, onProgress);
+  // A direct URL is unambiguous: fetch exactly it, no searching, no sources.
+  if (inputType === 'youtube' || /^https?:\/\//.test(query.trim())) {
+    return attemptDownload(query, inputType, query, onProgress, options.validate, 'youtube');
   }
 
-  // Text searches are retried against progressively looser query forms; only
-  // the final failure is surfaced.
+  const sources = options.sources ?? (['youtube', 'soundcloud'] as Source[]);
   const variants = queryVariants(query);
   let lastError: unknown = null;
+  let rejected = 0;
 
-  for (let i = 0; i < variants.length; i += 1) {
-    const variant = variants[i];
-    if (i > 0) onProgress({ message: `Retrying with "${variant}"…` });
-    try {
-      return await attemptDownload(variant, inputType, variant, onProgress);
-    } catch (error) {
-      lastError = error;
+  // Loosest query first within a source, then move to the next source: a source
+  // that cannot find the track at all is more likely to be worth abandoning
+  // than one that found the wrong version of it.
+  for (const source of sources) {
+    for (let i = 0; i < variants.length; i += 1) {
+      const variant = variants[i];
+      const label = source === 'soundcloud' ? 'SoundCloud' : 'YouTube';
+      if (i > 0) onProgress({ message: `${label}: retrying with "${variant}"…` });
+
+      try {
+        const result = await attemptDownload(variant, inputType, variant, onProgress, options.validate, source);
+        return result;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+
+        // "rejected" is our own signal that the download succeeded but the
+        // content was wrong; it is worth trying other variants and sources.
+        if (message.startsWith('REJECTED:')) {
+          rejected += 1;
+          onProgress({ message: `${label}: ${message.slice(9).trim()} — trying another` });
+        }
+        lastError = error;
+      }
     }
   }
 
+  if (rejected > 0) {
+    throw new Error(
+      `Found ${rejected} candidate(s) but none matched the requested track: ` +
+        (lastError instanceof Error ? lastError.message.replace('REJECTED:', '').trim() : 'unknown reason'),
+    );
+  }
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
@@ -127,6 +172,8 @@ async function attemptDownload(
   inputType: string,
   target: string,
   onProgress: (e: ProgressEvent) => void,
+  validate?: Validator,
+  source: Source = 'youtube',
 ): Promise<YtDlpResult> {
   const ytdlp = requireBinary(process.env.YTDLP_PATH, 'yt-dlp');
   const ffmpeg = requireBinary(process.env.FFMPEG_PATH, 'ffmpeg');
@@ -161,7 +208,7 @@ async function attemptDownload(
     '--no-warnings',
     '-o',
     path.join(staging, '%(id)s.%(ext)s'),
-    buildTarget(target, inputType),
+    buildTarget(target, inputType, source),
   ];
 
   const stdout = await runProcess(ytdlp, args, onProgress);
@@ -198,7 +245,7 @@ async function attemptDownload(
 
   const uploadDate = String(parsed.upload_date ?? '');
 
-  return {
+  const result: YtDlpResult = {
     videoId,
     rawTitle: String(parsed.title ?? ''),
     uploader: String(parsed.artist ?? parsed.uploader ?? parsed.channel ?? ''),
@@ -210,6 +257,19 @@ async function attemptDownload(
     filePath,
     coverPath: hasJpg ? jpgPath : undefined,
   };
+
+  /**
+   * A rejected candidate is not a download failure: it means the search found a
+   * different recording. Throw a recognisable marker so downloadTrack can try
+   * the next query form or source, and delete the staged file so rejected audio
+   * never reaches the library.
+   */
+  if (validate && !validate(result)) {
+    await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+    throw new Error(`REJECTED: "${result.rawTitle}" does not match the requested track`);
+  }
+
+  return result;
 }
 
 function runProcess(

@@ -74,7 +74,25 @@ export async function runDownloadPipeline(
   onProgress: (e: ProgressEvent) => void,
   expectedDuration?: number,
 ): Promise<PipelineResult> {
-  const source = await downloadTrack(query, inputType, onProgress);
+  /**
+   * Reject obvious mismatches *before* the file is accepted, so downloadTrack
+   * can try another query form or source. The full comparison happens later
+   * (after tags are resolved); this gate only needs the cheap signals, and the
+   * expected duration is by far the strongest.
+   */
+  const expectedTitle = splitArtistTitle(query.trim()).title || query.trim();
+  const source = await downloadTrack(query, inputType, onProgress, {
+    validate: (candidate) => {
+      const check = verifyDownload(
+        { title: candidate.rawTitle, artist: candidate.uploader, duration: candidate.duration },
+        { title: expectedTitle, duration: expectedDuration },
+      );
+      // Only duration and title failures are fatal here; a differing artist is
+      // expected for channel uploads and must not cause a retry storm.
+      const fatal = check.problems.filter((p) => !/artist/.test(p));
+      return fatal.length === 0;
+    },
+  });
 
   onProgress({ message: 'Resolving metadata…', percent: 100 });
 
