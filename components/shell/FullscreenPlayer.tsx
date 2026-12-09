@@ -229,7 +229,7 @@ export default function FullscreenPlayer({
             src={song.coverUrl}
             alt=""
             aria-hidden
-            className="absolute inset-0 h-full w-full object-cover opacity-60 mix-blend-screen blur-[120px] saturate-[2.2] brightness-[0.55]"
+            className="absolute inset-0 h-full w-full object-cover opacity-55 blur-[120px] saturate-[2.1] brightness-[0.58]"
             style={{ animation: "oto-ambient-drift-b 30s ease-in-out infinite alternate" }}
           />
           {/* Subtle readability vignette so white lyrics stay crisp on bright covers */}
@@ -422,8 +422,8 @@ export default function FullscreenPlayer({
                         onClick={() => {
                           if (lyrics.synced) onSeek(line.time);
                         }}
-                        className={`block w-full text-left font-bold leading-[1.3] transition-all duration-300 ${
-                          isActive ? "text-[24px] text-white opacity-100" : "text-[21px] text-white/38 blur-[0.6px]"
+                        className={`block w-full select-none caret-transparent text-left font-bold leading-[1.3] outline-none transition-all duration-300 [-webkit-tap-highlight-color:transparent] focus:outline-none ${
+                          isActive ? "text-[24px] text-white opacity-100" : "text-[21px] text-white/40"
                         }`}
                       >
                         {line.text}
@@ -1043,7 +1043,7 @@ export default function FullscreenPlayer({
                         onClick={() => {
                           if (lyrics.synced) onSeek(line.time);
                         }}
-                        className={`block w-full origin-left text-left font-bold leading-[1.28] tracking-tight transition-all duration-300 ${
+                        className={`block w-full origin-left select-none caret-transparent text-left font-bold leading-[1.28] tracking-tight outline-none transition-all duration-300 [-webkit-tap-highlight-color:transparent] focus:outline-none ${
                           isActive
                             ? "text-[34px] text-white opacity-100 blur-0"
                             : dist <= 2
