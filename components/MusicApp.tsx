@@ -141,12 +141,18 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     setCustomQueue(null);
     const idx = libraryQueue.findIndex((s) => s.id === song.id);
     if (idx >= 0) setCurrentIndex(idx);
+    if (typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
+      window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: song.id }));
+    }
   }
 
   function playAlbum(albumSongs: Song[]) {
     if (albumSongs.length === 0) return;
     setCustomQueue(albumSongs);
     setCurrentIndex(0);
+    if (typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
+      window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: albumSongs[0].id }));
+    }
   }
 
   /**
@@ -173,7 +179,11 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       }
     };
     window.addEventListener('oto:play-id', onPlayId);
-    return () => window.removeEventListener('oto:play-id', onPlayId);
+    window.addEventListener('oto:sync-id', onPlayId);
+    return () => {
+      window.removeEventListener('oto:play-id', onPlayId);
+      window.removeEventListener('oto:sync-id', onPlayId);
+    };
   }, [libraryQueue, songs]);
 
   function shuffleAll() {

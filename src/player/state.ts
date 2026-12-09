@@ -37,7 +37,8 @@ export type Command =
   | { type: 'previous' }
   | { type: 'seek'; position: number }
   | { type: 'volume'; volume: number }
-  | { type: 'stop' };
+  | { type: 'stop' }
+  | { type: 'transfer'; to: string; from: string | null; nowPlaying: NowPlaying | null };
 
 export interface CommandEnvelope {
   seq: number;
@@ -45,10 +46,22 @@ export interface CommandEnvelope {
 }
 
 type Listener = (envelope: CommandEnvelope) => void;
+type StateListener = (nowPlaying: NowPlaying | null) => void;
 
 const state: { nowPlaying: NowPlaying | null } = { nowPlaying: null };
 const listeners = new Set<Listener>();
+const stateListeners = new Set<StateListener>();
 let seq = 0;
+
+function broadcastState(): void {
+  for (const listener of stateListeners) {
+    try {
+      listener(state.nowPlaying);
+    } catch {
+      /* one broken client must not block the others */
+    }
+  }
+}
 
 /** Commands issued but not yet consumed by a client. */
 const pending: CommandEnvelope[] = [];
@@ -60,17 +73,29 @@ export function getNowPlaying(): NowPlaying | null {
 
 export function setNowPlaying(next: NowPlayingInput): NowPlaying {
   state.nowPlaying = { ...next, updatedAt: Date.now() };
+  broadcastState();
   return state.nowPlaying;
 }
 
 export function patchNowPlaying(patch: Partial<NowPlaying>): NowPlaying | null {
   if (!state.nowPlaying) return null;
   state.nowPlaying = { ...state.nowPlaying, ...patch, updatedAt: Date.now() };
+  broadcastState();
   return state.nowPlaying;
 }
 
 export function clearNowPlaying(): void {
   state.nowPlaying = null;
+  broadcastState();
+}
+
+export function getLatestSeq(): number {
+  return seq;
+}
+
+export function subscribeState(listener: StateListener): () => void {
+  stateListeners.add(listener);
+  return () => stateListeners.delete(listener);
 }
 
 /**
@@ -116,6 +141,7 @@ export function clientCount(): number {
 export function reset(): void {
   state.nowPlaying = null;
   listeners.clear();
+  stateListeners.clear();
   pending.length = 0;
   seq = 0;
 }

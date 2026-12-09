@@ -55,7 +55,32 @@ export default function PlayBar({
    * remote) shows the same transport but stays silent and forwards commands —
    * the Spotify Connect model.
    */
-  const { isPlayer, devices, activeId, deviceId, transferTo } = useActiveDevice();
+  const { isPlayer, devices, activeId, deviceId, transferTo, claim, refresh: refreshDevices } = useActiveDevice();
+  const lastSeqRef = useRef<number | null>(null);
+  const pendingSeekRef = useRef<number | null>(null);
+  const pendingPlayRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      (window as { __otoIsRemote?: boolean }).__otoIsRemote = !isPlayer;
+    }
+    if (!isPlayer && audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+    }
+  }, [isPlayer]);
+
+  function sendControl(action: string, extra: Record<string, unknown> = {}) {
+    const key = getAccessKey();
+    void fetch("/api/player/control", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "content-type": "application/json",
+        ...(key ? { "x-oto-key": key } : {}),
+      },
+      body: JSON.stringify({ action, deviceId, ...extra }),
+    }).catch(() => {});
+  }
 
   const song = currentIndex >= 0 ? queue[currentIndex] : undefined;
 
@@ -69,72 +94,167 @@ export default function PlayBar({
   useEffect(() => {
     if (typeof window === 'undefined' || !('EventSource' in window)) return;
 
-    const source = new EventSource('/api/player/events');
+    let closed = false;
+    let source: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-    source.onmessage = (event) => {
-      let envelope: { seq: number; command: { type: string; id?: string; position?: number; volume?: number } };
-      try {
-        envelope = JSON.parse(event.data);
-      } catch {
-        return;
+    const applyNowPlayingToRemote = (np: {
+      id: string;
+      duration?: number;
+      position?: number;
+      playing?: boolean;
+      volume?: number;
+    } | null) => {
+      if (!np || isActiveRef.current) return;
+      if (np.id && np.id !== stateRef.current.song?.id) {
+        window.dispatchEvent(new CustomEvent("oto:sync-id", { detail: np.id }));
       }
-      const cmd = envelope.command;
-      const audio = audioRef.current;
-
-      switch (cmd.type) {
-        case 'play':
-          // Remotes forward, the player applies. `isPlayer` is read from the
-          // closure created on mount, so use a ref-like escape via the event.
-          if (!isActiveRef.current) break;
-          if (cmd.id) {
-            // Playing a specific track is the parent's job: it owns the queue.
-            window.dispatchEvent(new CustomEvent('oto:play-id', { detail: cmd.id }));
-          } else if (audio) {
-            void audio.play().then(() => setPlaying(true)).catch(() => {});
-          }
-          break;
-        case 'pause':
-          audio?.pause();
-          setPlaying(false);
-          break;
-        case 'toggle':
-          if (!isActiveRef.current) break;
-          window.dispatchEvent(new CustomEvent('oto:toggle'));
-          break;
-        case 'next':
-          stepRef.current(1);
-          break;
-        case 'previous':
-          stepRef.current(-1);
-          break;
-        case 'seek':
-          if (!isActiveRef.current) break;
-          if (audio && typeof cmd.position === 'number') {
-            audio.currentTime = cmd.position;
-            setProgress(cmd.position);
-          }
-          break;
-        case 'volume':
-          if (audio && typeof cmd.volume === 'number') {
-            audio.volume = cmd.volume;
-            setVolume(cmd.volume);
-          }
-          break;
-        case 'stop':
-          if (audio) {
-            audio.pause();
-            audio.currentTime = 0;
-            setProgress(0);
-            setPlaying(false);
-          }
-          break;
-      }
+      if (typeof np.position === "number") setProgress(np.position);
+      if (typeof np.duration === "number" && np.duration > 0) setDuration(np.duration);
+      if (typeof np.playing === "boolean") setPlaying(np.playing);
+      if (typeof np.volume === "number") setVolume(np.volume);
     };
 
-    return () => source.close();
-    // step/refs are stable enough for this channel; re-subscribing on every
-    // render would drop commands mid-flight.
-  }, []);
+    const connect = () => {
+      if (closed) return;
+      const qs = lastSeqRef.current !== null ? `?since=${lastSeqRef.current}` : "";
+      source = new EventSource(`/api/player/events${qs}`);
+
+      source.onmessage = (event) => {
+        let msg: {
+          type?: string;
+          seq?: number;
+          nowPlaying?: {
+            id: string;
+            duration?: number;
+            position?: number;
+            playing?: boolean;
+            volume?: number;
+          } | null;
+          command?: {
+            type: string;
+            id?: string;
+            position?: number;
+            volume?: number;
+            to?: string;
+            from?: string | null;
+            nowPlaying?: {
+              id: string;
+              duration?: number;
+              position?: number;
+              playing?: boolean;
+              volume?: number;
+            } | null;
+          };
+        };
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+
+        if (typeof msg.seq === "number") {
+          lastSeqRef.current = msg.seq;
+        }
+
+        if (msg.type === "hello" || msg.type === "state") {
+          applyNowPlayingToRemote(msg.nowPlaying ?? null);
+          return;
+        }
+
+        const cmd = msg.command;
+        if (!cmd) return;
+        const audio = audioRef.current;
+
+        if (cmd.type === "transfer") {
+          void refreshDevices();
+          if (cmd.from === deviceId && cmd.to !== deviceId) {
+            audio?.pause();
+          } else if (cmd.to === deviceId && cmd.nowPlaying) {
+            pendingSeekRef.current = cmd.nowPlaying.position ?? 0;
+            pendingPlayRef.current = Boolean(cmd.nowPlaying.playing);
+            if (cmd.nowPlaying.id && cmd.nowPlaying.id !== stateRef.current.song?.id) {
+              window.dispatchEvent(new CustomEvent("oto:play-id", { detail: cmd.nowPlaying.id }));
+            } else if (audio) {
+              if (typeof cmd.nowPlaying.position === "number") {
+                audio.currentTime = cmd.nowPlaying.position;
+                setProgress(cmd.nowPlaying.position);
+              }
+              if (cmd.nowPlaying.playing) {
+                void audio.play().then(() => setPlaying(true)).catch(() => {});
+              } else {
+                audio.pause();
+                setPlaying(false);
+              }
+            }
+          }
+          return;
+        }
+
+        if (!isActiveRef.current) return;
+
+        switch (cmd.type) {
+          case "play":
+            if (cmd.id) {
+              window.dispatchEvent(new CustomEvent("oto:play-id", { detail: cmd.id }));
+            } else if (audio) {
+              void audio.play().then(() => setPlaying(true)).catch(() => {});
+            }
+            break;
+          case "pause":
+            audio?.pause();
+            setPlaying(false);
+            break;
+          case "toggle":
+            toggleRef.current();
+            break;
+          case "next":
+            stepRef.current(1);
+            break;
+          case "previous":
+            stepRef.current(-1);
+            break;
+          case "seek":
+            if (audio && typeof cmd.position === "number") {
+              audio.currentTime = cmd.position;
+              setProgress(cmd.position);
+            }
+            break;
+          case "volume":
+            if (audio && typeof cmd.volume === "number") {
+              audio.volume = cmd.volume;
+              setVolume(cmd.volume);
+            }
+            break;
+          case "stop":
+            if (audio) {
+              audio.pause();
+              audio.currentTime = 0;
+              setProgress(0);
+              setPlaying(false);
+            }
+            break;
+        }
+      };
+
+      source.onerror = () => {
+        source?.close();
+        if (!closed && !retryTimer) {
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            connect();
+          }, 2000);
+        }
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      source?.close();
+    };
+  }, [deviceId, refreshDevices]);
 
   /**
    * Report state back to the server so "what is playing" can be answered
@@ -143,7 +263,7 @@ export default function PlayBar({
    */
   const lastReport = useRef({ at: 0, position: -1 });
   useEffect(() => {
-    if (!song) return;
+    if (!song || !isPlayer) return;
     const now = Date.now();
     const moved = Math.abs(progress - lastReport.current.position) > 3;
     if (now - lastReport.current.at < 5000 && !moved) return;
@@ -159,6 +279,10 @@ export default function PlayBar({
         ...(key ? { 'x-oto-key': key } : {}),
       },
       body: JSON.stringify({
+        // Which device this state belongs to. The server ignores reports from
+        // devices that are not the active player — otherwise the last tab to
+        // open wins and the real player's position is lost.
+        deviceId: typeof window !== 'undefined' ? localStorage.getItem('oto.deviceId') : undefined,
         id: song.id,
         title: song.title,
         artist: song.artist,
@@ -250,10 +374,26 @@ export default function PlayBar({
       await fadeOut();
       if (cancelled) return;
 
+      const resumeAt = pendingSeekRef.current ?? 0;
+      const shouldPlay = pendingPlayRef.current ?? true;
+      pendingSeekRef.current = null;
+      pendingPlayRef.current = null;
+
       audio.src = song.src;
-      audio.currentTime = 0;
-      setProgress(0);
+      if (resumeAt > 0) {
+        audio.currentTime = resumeAt;
+        setProgress(resumeAt);
+      } else {
+        audio.currentTime = 0;
+        setProgress(0);
+      }
       setDuration(song.duration || 0);
+
+      if (!shouldPlay) {
+        audio.volume = targetVolume;
+        setPlaying(false);
+        return;
+      }
 
       // Start muted and fade in, so the first frame is never a loud pop.
       audio.volume = 0;
@@ -262,6 +402,9 @@ export default function PlayBar({
         // `play()` resolves once playback has actually begun, which is the
         // earliest safe point to fade in.
         await audio.play();
+        if (resumeAt > 0 && Math.abs(audio.currentTime - resumeAt) > 1.5) {
+          audio.currentTime = resumeAt;
+        }
         if (cancelled) return;
         setPlaying(true);
         const steps = 8;
@@ -300,10 +443,20 @@ export default function PlayBar({
   useEffect(() => {
     const onSeek = (event: Event) => {
       const target = (event as CustomEvent<number>).detail;
+      if (!Number.isFinite(target)) return;
+      if (!isActiveRef.current) {
+        setProgress(target);
+        sendControl("seek", { position: target });
+        return;
+      }
       const audio = audioRef.current;
-      if (!audio || !Number.isFinite(target)) return;
+      if (!audio) return;
       audio.currentTime = target;
       setProgress(target);
+    };
+    const onRemotePlayId = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (id) sendControl("play", { id });
     };
     const onVolume = (event: Event) => {
       const target = (event as CustomEvent<number>).detail;
@@ -337,11 +490,13 @@ export default function PlayBar({
     const onToggle = () => toggle();
     const onStep = (event: Event) => step((event as CustomEvent<number>).detail);
     window.addEventListener("oto:seek", onSeek);
+    window.addEventListener("oto:remote-play-id", onRemotePlayId);
     window.addEventListener("oto:volume", onVolume);
     window.addEventListener("oto:toggle", onToggle);
     window.addEventListener("oto:step", onStep);
     return () => {
       window.removeEventListener("oto:seek", onSeek);
+      window.removeEventListener("oto:remote-play-id", onRemotePlayId);
       window.removeEventListener("oto:volume", onVolume);
       window.removeEventListener("oto:toggle", onToggle);
       window.removeEventListener("oto:step", onStep);
@@ -424,6 +579,10 @@ export default function PlayBar({
   }, []);
 
   function toggle() {
+    if (!isActiveRef.current) {
+      sendControl("toggle");
+      return;
+    }
     if (!song) {
       if (queue.length > 0) onIndexChange(0);
       return;
@@ -445,6 +604,10 @@ export default function PlayBar({
   onIndexChangeRef.current = onIndexChange;
 
   function step(delta: number) {
+    if (!isActiveRef.current) {
+      sendControl(delta > 0 ? "next" : "previous");
+      return;
+    }
     if (queue.length === 0) return;
     if (currentIndex < 0) {
       onIndexChange(0);
@@ -475,12 +638,17 @@ export default function PlayBar({
   toggleRef.current = toggle;
 
   function seekTo(clientX: number, el: HTMLElement) {
-    const audio = audioRef.current;
-    if (!audio || !duration) return;
+    if (!duration) return;
     const rect = el.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    audio.currentTime = ratio * duration;
-    setProgress(ratio * duration);
+    const target = ratio * duration;
+    setProgress(target);
+    if (!isActiveRef.current) {
+      sendControl("seek", { position: target });
+      return;
+    }
+    const audio = audioRef.current;
+    if (audio) audio.currentTime = target;
   }
 
   const pct = duration ? Math.min(100, (progress / duration) * 100) : 0;

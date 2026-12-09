@@ -104,12 +104,29 @@ export function useActiveDevice() {
     [refresh, authed],
   );
 
+  /**
+   * Make this device the player.
+   *
+   * A dedicated host (the machine wired to the speakers) calls this on start:
+   * without it, whichever browser happened to open last stays active and the
+   * host is stuck as a silent remote.
+   */
+  const claim = useCallback(async () => {
+    try {
+      await fetch('/api/player/devices', authed({ id: deviceId, action: 'transfer' }));
+      await refresh();
+    } catch {
+      /* ignore */
+    }
+  }, [deviceId, authed, refresh]);
+
   return {
     deviceId,
     devices,
     activeId,
+    claim,
     /** No active device yet means this one may play. */
-    isPlayer: !ready || activeId === null || activeId === deviceId,
+    isPlayer: ready && (activeId === null || activeId === deviceId),
     transferTo,
     refresh,
   };

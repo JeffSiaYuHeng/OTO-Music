@@ -6,6 +6,7 @@ import {
   removeDevice,
   getActiveDeviceId,
 } from '@/src/player/devices';
+import { getNowPlaying, issue } from '@/src/player/state';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -28,8 +29,12 @@ export const POST = withAuth(async ({ req }) => {
   if (!body?.id) return jsonError('id is required', 400);
 
   if (body.action === 'transfer') {
+    const from = getActiveDeviceId();
     const device = setActiveDevice(body.id);
     if (!device) return jsonError('unknown device', 404);
+    if (from !== body.id) {
+      issue({ type: 'transfer', to: body.id, from, nowPlaying: getNowPlaying() });
+    }
     return jsonOk({ transferredTo: device, activeId: getActiveDeviceId() });
   }
 
