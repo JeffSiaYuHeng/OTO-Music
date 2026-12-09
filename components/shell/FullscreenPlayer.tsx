@@ -401,15 +401,15 @@ export default function FullscreenPlayer({
                     <div className="mb-3 flex items-center gap-2.5 py-1" aria-label="Intro">
                       <span
                         className="size-3 rounded-full bg-white"
-                        style={{ animation: "oto-dot-pulse 1.5s ease-in-out infinite", animationDelay: "0ms" }}
+                        style={{ animation: "oto-dot-pulse 3.2s ease-in-out infinite", animationDelay: "0ms" }}
                       />
                       <span
                         className="size-3 rounded-full bg-white"
-                        style={{ animation: "oto-dot-pulse 1.5s ease-in-out infinite", animationDelay: "260ms" }}
+                        style={{ animation: "oto-dot-pulse 3.2s ease-in-out infinite", animationDelay: "750ms" }}
                       />
                       <span
                         className="size-3 rounded-full bg-white"
-                        style={{ animation: "oto-dot-pulse 1.5s ease-in-out infinite", animationDelay: "520ms" }}
+                        style={{ animation: "oto-dot-pulse 3.2s ease-in-out infinite", animationDelay: "1500ms" }}
                       />
                     </div>
                   )}
@@ -1021,15 +1021,15 @@ export default function FullscreenPlayer({
                     <div className="mb-3 flex items-center gap-2.5 py-1" aria-label="Intro">
                       <span
                         className="size-3 rounded-full bg-white"
-                        style={{ animation: "oto-dot-pulse 1.5s ease-in-out infinite", animationDelay: "0ms" }}
+                        style={{ animation: "oto-dot-pulse 3.2s ease-in-out infinite", animationDelay: "0ms" }}
                       />
                       <span
                         className="size-3 rounded-full bg-white"
-                        style={{ animation: "oto-dot-pulse 1.5s ease-in-out infinite", animationDelay: "260ms" }}
+                        style={{ animation: "oto-dot-pulse 3.2s ease-in-out infinite", animationDelay: "750ms" }}
                       />
                       <span
                         className="size-3 rounded-full bg-white"
-                        style={{ animation: "oto-dot-pulse 1.5s ease-in-out infinite", animationDelay: "520ms" }}
+                        style={{ animation: "oto-dot-pulse 3.2s ease-in-out infinite", animationDelay: "1500ms" }}
                       />
                     </div>
                   )}

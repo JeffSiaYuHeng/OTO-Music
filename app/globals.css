@@ -228,8 +228,9 @@
 }
 
 @keyframes oto-dot-pulse {
-  0%, 100% { opacity: 0.28; transform: scale(0.92); }
-  50%      { opacity: 0.96; transform: scale(1.1); }
+  0%, 100% { opacity: 0.25; transform: scale(0.95); }
+  35%      { opacity: 0.92; transform: scale(1.03); }
+  70%      { opacity: 0.28; transform: scale(0.96); }
 }
 
 @keyframes oto-tab-fade {
