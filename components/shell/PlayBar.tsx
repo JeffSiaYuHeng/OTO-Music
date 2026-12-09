@@ -3,6 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { Song } from "../types";
 import { fmtTime } from "@/lib/client";
+import {
+  registerHandlers,
+  setMetadata,
+  setPlaybackState,
+  setPositionState,
+} from "@/lib/media-session";
 
 export type RightPanelMode = "none" | "lyrics" | "queue";
 
@@ -42,6 +48,42 @@ export default function PlayBar({
   const scrubActive = scrubbing || scrubHover;
 
   const song = currentIndex >= 0 ? queue[currentIndex] : undefined;
+
+  // Publish the track to the OS so the lock screen and headset controls show it.
+  // The fields are destructured first: depending on the `song` object would
+  // re-register the metadata on every render, because the queue hands down a
+  // fresh object each time.
+  const metaTitle = song?.title;
+  const metaArtist = song?.artist;
+  const metaAlbum = song?.album;
+  const metaCover = song?.coverUrl;
+
+  useEffect(() => {
+    if (!metaTitle) return;
+    setMetadata({
+      title: metaTitle,
+      artist: metaArtist ?? '',
+      album: metaAlbum && metaAlbum !== 'Unknown Album' ? metaAlbum : undefined,
+      artworkUrl: metaCover || undefined,
+    });
+  }, [metaTitle, metaArtist, metaAlbum, metaCover]);
+
+  // Keep the OS playback state in sync; this drives the lock-screen play/pause
+  // icon and tells Android the tab is producing audio.
+  useEffect(() => {
+    setPlaybackState(playing ? "playing" : "paused");
+  }, [playing]);
+
+  // Report position so the lock-screen scrubber works. Throttled: the browser
+  // recomputes the position from playbackRate, so one update per second is
+  // plenty and avoids a state push on every timeupdate tick.
+  const lastPositionPush = useRef(0);
+  useEffect(() => {
+    const now = Date.now();
+    if (now - lastPositionPush.current < 1000) return;
+    lastPositionPush.current = now;
+    setPositionState(progress, duration);
+  }, [progress, duration]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -103,6 +145,56 @@ export default function PlayBar({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, duration, currentIndex, queue.length, repeat, shuffle]);
+
+  // Wire the lock-screen and headset buttons to the same code paths the UI uses.
+  // Registered once per relevant state change, and cleaned up so React strict
+  // mode's double mount does not leave stale handlers.
+  useEffect(() => {
+    const cleanup = registerHandlers({
+      play: () => {
+        const audio = audioRef.current;
+        if (!audio) return;
+        if (!song && queue.length > 0) {
+          onIndexChange(0);
+          return;
+        }
+        void audio.play().then(() => setPlaying(true)).catch(() => {});
+      },
+      pause: () => {
+        audioRef.current?.pause();
+        setPlaying(false);
+      },
+      previoustrack: () => step(-1),
+      nexttrack: () => step(1),
+      seekto: (seconds) => {
+        const audio = audioRef.current;
+        if (!audio) return;
+        audio.currentTime = seconds;
+        setProgress(seconds);
+      },
+      seekbackward: (offset) => {
+        const audio = audioRef.current;
+        if (!audio) return;
+        audio.currentTime = Math.max(0, audio.currentTime - offset);
+        setProgress(audio.currentTime);
+      },
+      seekforward: (offset) => {
+        const audio = audioRef.current;
+        if (!audio) return;
+        audio.currentTime = Math.min(duration, audio.currentTime + offset);
+        setProgress(audio.currentTime);
+      },
+      stop: () => {
+        const audio = audioRef.current;
+        if (!audio) return;
+        audio.pause();
+        audio.currentTime = 0;
+        setPlaying(false);
+      },
+    });
+    return cleanup;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [song?.id, duration, currentIndex, queue.length, repeat, shuffle]);
 
   function toggle() {
     if (!song) {
@@ -170,6 +262,7 @@ export default function PlayBar({
           if (!scrubbing) setProgress(e.currentTarget.currentTime);
         }}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || song?.duration || 0)}
+        onSeeked={(e) => setPositionState(e.currentTarget.currentTime, e.currentTarget.duration)}
         onEnded={() => step(1)}
       />
 

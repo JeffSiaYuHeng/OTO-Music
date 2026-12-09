@@ -151,6 +151,7 @@ export default function HomeView({
               scrollSnapAlign: "start",
               background: "linear-gradient(145deg, #ff6a00 0%, #fa233b 52%, #b80f4c 100%)",
             }}
+            aria-label="Play Your Station"
             className="press group relative flex aspect-[3/4] w-[206px] shrink-0 flex-col justify-between overflow-hidden rounded-[16px] p-4 text-left shadow-[0_14px_34px_rgb(0_0_0/0.38)] sm:w-[224px]"
           >
             <div className="flex items-center justify-between">
@@ -270,6 +271,7 @@ export default function HomeView({
                     {isCurrent && playing ? "❚❚" : "▶"}
                   </span>
                 </div>
+                <span className="sr-only">{`Play ${song.title} by ${song.artist}`}</span>
                 <p className={`mt-2 truncate text-[13px] font-medium ${isCurrent ? "text-accent-text" : "text-label"}`}>
                   {song.title}
                 </p>
@@ -303,6 +305,7 @@ export default function HomeView({
                     ▶
                   </span>
                 </div>
+                <span className="sr-only">{`Open ${item.album} by ${item.artist}`}</span>
                 <p className="mt-2 truncate text-[13px] font-medium text-label">{item.album}</p>
                 <p className="truncate text-[12px] text-label-3">{item.artist}</p>
               </button>

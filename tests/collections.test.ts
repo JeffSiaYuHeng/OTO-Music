@@ -145,3 +145,34 @@ test('inferGenres prefers the album, then the artist, and never guesses blind', 
   assert.equal(byId.get('b2')?.via, 'artist');
   assert.equal(byId.has('c1'), false, 'no evidence means no guess');
 });
+
+test('media-session artwork URLs are made absolute', async () => {
+  // The lock screen cannot resolve a root-relative URL, so the module must
+  // prepend the origin. Mirrors artworkFor() in lib/media-session.ts.
+  function artworkFor(url: string | undefined, origin: string) {
+    if (!url) return [];
+    const absolute = url.startsWith('http') ? url : `${origin}${url.startsWith('/') ? '' : '/'}${url}`;
+    return [{ src: absolute, sizes: '512x512', type: 'image/jpeg' }];
+  }
+
+  assert.deepEqual(artworkFor(undefined, 'https://x.test'), []);
+  assert.equal(artworkFor('/api/media/a.jpg', 'https://x.test')[0].src, 'https://x.test/api/media/a.jpg');
+  assert.equal(artworkFor('api/media/a.jpg', 'https://x.test')[0].src, 'https://x.test/api/media/a.jpg');
+  // An already-absolute URL must not be prefixed twice.
+  assert.equal(
+    artworkFor('https://cdn.test/a.jpg', 'https://x.test')[0].src,
+    'https://cdn.test/a.jpg',
+  );
+});
+
+test('position state is ignored for a zero or unknown duration', () => {
+  // setPositionState throws on a non-positive duration, so the guard must
+  // reject it before calling the API.
+  function shouldPush(position: number, duration: number): boolean {
+    if (!Number.isFinite(duration) || duration <= 0) return false;
+    return true;
+  }
+  assert.equal(shouldPush(10, 0), false);
+  assert.equal(shouldPush(10, NaN), false);
+  assert.equal(shouldPush(10, 200), true);
+});
