@@ -63,8 +63,8 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
     };
   }, []);
 
-  async function runSearch() {
-    const q = searchTerm.trim();
+  async function runSearch(overrideQuery?: string) {
+    const q = (overrideQuery ?? searchTerm).trim();
     if (!q || searching) return;
     setSearching(true);
     setHasSearched(true);
@@ -165,7 +165,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
             </p>
           </div>
 
-          <div className="inline-flex rounded-full border border-[var(--sep-glass)] bg-surface p-1" role="tablist">
+          <div className="grid w-full grid-cols-3 rounded-full border border-[var(--sep-glass)] bg-surface p-1 md:inline-flex md:w-auto" role="tablist">
             {(
               [
                 ["search", "Search & Download"],
@@ -304,6 +304,37 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                   );
                 })}
               </ul>
+            )}
+
+            {!searching && !hasSearched && results.length === 0 && (
+              <div className="pt-2">
+                <p className="t-caption mb-3 font-semibold uppercase tracking-wider text-label-3">
+                  Quick Discover
+                </p>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {[
+                    { title: "Mandopop Classics", sub: "Penny Tai · Cheer Chen", q: "Cheer Chen", grad: "from-[#4A1942] to-[#1A1423]" },
+                    { title: "City Pop & Retro", sub: "Tatsuro · Miki Matsubara", q: "City Pop", grad: "from-[#1E3A5F] to-[#0F172A]" },
+                    { title: "Indie & Dream", sub: "Sunset Rollercoaster · deca joins", q: "Sunset Rollercoaster", grad: "from-[#064E3B] to-[#0D1B1E]" },
+                    { title: "J-Pop & Anime", sub: "Fujii Kaze · Kenshi Yonezu", q: "Fujii Kaze", grad: "from-[#7C2D12] to-[#1C1210]" },
+                    { title: "Cantopop", sub: "Beyond · Eason Chan", q: "Eason Chan", grad: "from-[#3B0764] to-[#140C1C]" },
+                    { title: "R&B / Neo-Soul", sub: "LINION · Moon Tang", q: "Moon Tang", grad: "from-[#374151] to-[#111827]" },
+                  ].map((card) => (
+                    <button
+                      key={card.title}
+                      type="button"
+                      onClick={() => {
+                        setSearchTerm(card.q);
+                        void runSearch(card.q);
+                      }}
+                      className={`press group relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br ${card.grad} p-4 text-left transition-transform hover:scale-[1.015]`}
+                    >
+                      <p className="text-[14px] font-bold text-white">{card.title}</p>
+                      <p className="mt-1 truncate text-[11px] text-white/65">{card.sub}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
 
             {!searching && hasSearched && results.length === 0 && (

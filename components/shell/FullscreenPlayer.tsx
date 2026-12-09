@@ -269,7 +269,11 @@ export default function FullscreenPlayer({
 
         {mobileMode === "artwork" ? (
           /* Mode A: Big Centered Artwork */
-          <div className="flex min-h-0 flex-1 flex-col justify-center">
+          <div
+            key={`mob-art-${song.id}`}
+            className="flex min-h-0 flex-1 flex-col justify-center"
+            style={{ animation: "oto-track-swap 340ms cubic-bezier(0.32, 0.72, 0, 1) both" }}
+          >
             <div
               className="mx-auto aspect-square w-full max-w-[310px] overflow-hidden rounded-[18px] bg-white/10"
               style={{
@@ -327,7 +331,11 @@ export default function FullscreenPlayer({
           </div>
         ) : mobileMode === "lyrics" ? (
           /* Mode B: Compact Header + Full Synced Lyrics */
-          <div className="flex min-h-0 flex-1 flex-col">
+          <div
+            key="mob-lyrics"
+            className="flex min-h-0 flex-1 flex-col"
+            style={{ animation: "oto-tab-fade 280ms cubic-bezier(0.32, 0.72, 0, 1) both" }}
+          >
             <div className="mb-4 flex items-center gap-3">
               <button
                 type="button"
@@ -389,6 +397,22 @@ export default function FullscreenPlayer({
                 </div>
               ) : lyrics && lyrics.lines.length > 0 ? (
                 <div className="space-y-5">
+                  {lyrics.synced && activeIdx === -1 && (
+                    <div className="mb-3 flex items-center gap-2.5 py-1" aria-label="Intro">
+                      <span
+                        className="size-3 rounded-full bg-white"
+                        style={{ animation: "oto-dot-pulse 1.5s ease-in-out infinite", animationDelay: "0ms" }}
+                      />
+                      <span
+                        className="size-3 rounded-full bg-white"
+                        style={{ animation: "oto-dot-pulse 1.5s ease-in-out infinite", animationDelay: "260ms" }}
+                      />
+                      <span
+                        className="size-3 rounded-full bg-white"
+                        style={{ animation: "oto-dot-pulse 1.5s ease-in-out infinite", animationDelay: "520ms" }}
+                      />
+                    </div>
+                  )}
                   {lyrics.lines.map((line, i) => {
                     const isActive = lyrics.synced ? i === activeIdx : true;
                     return (
@@ -416,7 +440,11 @@ export default function FullscreenPlayer({
           </div>
         ) : (
           /* Mode C: Mobile Up Next Queue */
-          <div className="flex min-h-0 flex-1 flex-col">
+          <div
+            key="mob-queue"
+            className="flex min-h-0 flex-1 flex-col"
+            style={{ animation: "oto-tab-fade 280ms cubic-bezier(0.32, 0.72, 0, 1) both" }}
+          >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-sm font-semibold uppercase tracking-wider text-white/70">Playing Next</h3>
               <button onClick={() => setMobileMode("artwork")} className="text-xs font-semibold text-white/70">
@@ -473,8 +501,11 @@ export default function FullscreenPlayer({
             }}
             className="flex h-5 cursor-pointer items-center"
           >
-            <div className="h-[5px] w-full overflow-hidden rounded-full bg-white/25">
-              <div className="h-full rounded-full bg-white/95" style={{ width: `${pct}%` }} />
+            <div className={`w-full overflow-hidden rounded-full bg-white/25 transition-all duration-200 ease-out ${scrubbing ? "h-[7px]" : "h-[5px]"}`}>
+              <div
+                className={`h-full rounded-full bg-white/95 ${scrubbing ? "" : "transition-[width] duration-150 ease-out"}`}
+                style={{ width: `${pct}%` }}
+              />
             </div>
           </div>
           <div className="t-caption-2 tabular flex justify-between text-white/60">
@@ -818,7 +849,7 @@ export default function FullscreenPlayer({
             onClick={requestClose}
             aria-label="Close fullscreen"
             title="Close (Esc)"
-            className="press grid size-8 place-items-center rounded-full text-white/85 hover:bg-white/15 hover:text-white"
+            className="press grid size-8 place-items-center rounded-full text-white/85 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/20 hover:text-white active:scale-95"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
               <line x1="18" y1="6" x2="6" y2="18" />
@@ -856,7 +887,7 @@ export default function FullscreenPlayer({
       </div>
 
       <div className="relative z-10 mx-auto hidden min-h-0 w-full max-w-[1220px] flex-1 flex-row items-center gap-16 px-14 py-6 md:flex">
-        <div className="flex w-full max-w-[360px] shrink-0 flex-col">
+        <div key={`desk-art-${song.id}`} className="flex w-full max-w-[360px] shrink-0 flex-col" style={{ animation: "oto-track-swap 340ms cubic-bezier(0.32, 0.72, 0, 1) both" }}>
           <div
             className="mx-auto aspect-square w-full overflow-hidden rounded-[16px] bg-white/10"
             style={{
@@ -905,8 +936,11 @@ export default function FullscreenPlayer({
               }}
               className="group flex h-4 cursor-pointer items-center"
             >
-              <div className="h-[5px] w-full overflow-hidden rounded-full bg-white/25 transition-all group-hover:h-[7px]">
-                <div className="h-full rounded-full bg-white/95" style={{ width: `${pct}%` }} />
+              <div className={`w-full overflow-hidden rounded-full bg-white/25 transition-all duration-200 ease-out ${scrubbing ? "h-[7px]" : "h-[5px] group-hover:h-[7px]"}`}>
+                <div
+                  className={`h-full rounded-full bg-white/95 ${scrubbing ? "" : "transition-[width] duration-150 ease-out"}`}
+                  style={{ width: `${pct}%` }}
+                />
               </div>
             </div>
             <div className="t-caption-2 tabular flex justify-between text-white/60">
@@ -972,7 +1006,7 @@ export default function FullscreenPlayer({
           </div>
         </div>
 
-        <div className="flex min-h-0 w-full flex-1 flex-col self-stretch overflow-hidden">
+        <div key={rightTab} className="flex min-h-0 w-full flex-1 flex-col self-stretch overflow-hidden" style={{ animation: "oto-tab-fade 280ms cubic-bezier(0.32, 0.72, 0, 1) both" }}>
           {rightTab === "lyrics" ? (
             <div className="no-scrollbar flex-1 overflow-y-auto py-16 pr-2" style={{ maskImage: "linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)" }}>
               {loadingLyrics ? (
@@ -984,10 +1018,19 @@ export default function FullscreenPlayer({
               ) : lyrics && lyrics.lines.length > 0 ? (
                 <div className="space-y-6">
                   {lyrics.synced && activeIdx === -1 && (
-                    <div className="flex items-center gap-2.5 py-2">
-                      <span className="size-2.5 animate-pulse rounded-full bg-white/85" />
-                      <span className="size-2.5 animate-pulse rounded-full bg-white/55" style={{ animationDelay: "180ms" }} />
-                      <span className="size-2.5 animate-pulse rounded-full bg-white/30" style={{ animationDelay: "360ms" }} />
+                    <div className="mb-3 flex items-center gap-2.5 py-1" aria-label="Intro">
+                      <span
+                        className="size-3 rounded-full bg-white"
+                        style={{ animation: "oto-dot-pulse 1.5s ease-in-out infinite", animationDelay: "0ms" }}
+                      />
+                      <span
+                        className="size-3 rounded-full bg-white"
+                        style={{ animation: "oto-dot-pulse 1.5s ease-in-out infinite", animationDelay: "260ms" }}
+                      />
+                      <span
+                        className="size-3 rounded-full bg-white"
+                        style={{ animation: "oto-dot-pulse 1.5s ease-in-out infinite", animationDelay: "520ms" }}
+                      />
                     </div>
                   )}
                   {lyrics.lines.map((line, i) => {
