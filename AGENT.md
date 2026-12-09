@@ -46,15 +46,18 @@ app/                 Next.js App Router: pages + API route handlers
 components/          Client UI
   shell/             Sidebar, TrackList, GroupGrid, PlayBar, RightDrawer,
                      FullscreenPlayer, HomeView, DownloadView, mobile chrome
+  PwaSetup.tsx       registers the service worker (production only)
 src/core/            config, settings, auth, path-guard, binaries, text, types
 src/providers/       metadata providers + aggregator + caches
 src/download/        yt-dlp wrapper, ID3 tagger, pipeline, job queue
 src/library/         catalog, duplicates, edit, upload, enrich, order,
                      collections, inherit, playlists, artist-aliases
 src/storage/         StorageDriver abstraction (local disk today)
+lib/                 browser helpers: api client, formatting, media-session
+public/              manifest, service worker, generated icon set
 design/              design.md (rules) + tokens.css (values)
 deploy/              Dockerfile, docker-compose, systemd unit
-scripts/             operational scripts (see §7)
+scripts/             operational scripts (see §8)
 tests/               node:test suites, run with tsx
 legacy/              the original Flask app, kept for reference only
 ```
@@ -185,7 +188,69 @@ Text searches seed metadata from the **query**; direct YouTube URLs trust the
 
 ---
 
-## 7. Scripts
+## 7. PWA and lock-screen playback
+
+Phone behaviour depends on two independent pieces; getting one right without the
+other leaves the app unusable on a phone.
+
+### Service worker (`public/sw.js`)
+
+It caches **only the app shell**. The exclusions are deliberate, not defensive
+padding:
+
+- **Anything with a `Range` header is skipped.** Audio is streamed in byte
+  ranges; a cached `206` would break seeking and resume.
+- **`/api/` is skipped.** The library is per-user and changes on every download.
+- **`audio`/`video` destinations are skipped**, which also covers the media
+  stream.
+
+Navigations are network-first so a deploy is picked up on the next load, falling
+back to the cached shell when offline. Static assets are
+stale-while-revalidate. The worker is registered in **production only** —
+`components/PwaSetup.tsx` — because in `next dev` it would serve stale modules
+and make hot reload look broken.
+
+### Manifest and icons
+
+`public/manifest.webmanifest` requires real PNGs. Icons are generated from
+`app/icon.svg` with `rsvg-convert`:
+
+```bash
+rsvg-convert -w 512 -h 512 app/icon.svg -o public/icons/icon-512.png
+# maskable needs the art inside a ~78% safe zone on an opaque canvas, because
+# Android crops the icon to a circle
+magick icon-512.png -resize 400x400 -background '#0A0A0D' \
+  -gravity center -extent 512x512 -flatten public/icons/maskable-512.png
+```
+
+iOS ignores the manifest's `display`, so `app/layout.tsx` sets
+`apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style`
+(`black-translucent`), and an explicit `apple-touch-icon` link.
+
+### Media Session (`lib/media-session.ts`)
+
+Without this the OS treats the page as a silent tab: nothing on the lock screen,
+headset buttons dead, and Android may stop audio when the screen locks.
+
+| Piece | Why it matters |
+| --- | --- |
+| `setMetadata` | Lock screen shows title/artist/album plus artwork |
+| `setPlaybackState` | Tells Android the tab is producing audio, which keeps it alive |
+| `setPositionState` | Makes the lock-screen scrubber draggable; throttled to 1/s and skipped when duration is unknown, since the API throws |
+| `registerHandlers` | play/pause/prev/next/seek* wired to the same code paths as the UI |
+
+Artwork URLs are made absolute against the origin — the lock screen cannot
+resolve a root-relative path. Handlers are removed on unmount so React strict
+mode leaves no duplicates.
+
+**When changing playback, verify in a phone-sized viewport.** The mobile shell
+(`MobileLibraryHub` / Home shelves) has no `Play <title>` row buttons; the play
+affordances are the station and album cards. A desktop selector will silently
+find nothing and look like a broken feature.
+
+---
+
+## 8. Scripts
 
 | Script | Purpose |
 | --- | --- |
@@ -201,7 +266,7 @@ Text searches seed metadata from the **query**; direct YouTube URLs trust the
 
 ---
 
-## 8. Verification
+## 9. Verification
 
 Run these before claiming a change works:
 
@@ -223,9 +288,23 @@ cd /tmp/shots && node ui-smoke.mjs 'http://127.0.0.1:3400/?key=<TOKEN>'
 It reports sidebar visibility, row counts per view, whether an `<audio>` element
 appears after clicking play, and console errors.
 
+For PWA and lock-screen work, run the same probe at a phone viewport with touch
+and a mobile UA, and assert on `navigator.mediaSession` rather than on the UI:
+
+```js
+await page.evaluate(() => ({
+  state: navigator.mediaSession.playbackState,
+  title: navigator.mediaSession.metadata?.title,
+  artwork: navigator.mediaSession.metadata?.artwork?.length,
+}));
+```
+
+Expected while a track plays: `state: "playing"`, a non-null title, at least one
+artwork entry, and one registered service worker.
+
 ---
 
-## 9. Current state (2026-12)
+## 10. Current state (2026-12)
 
 | Metric | Value |
 | --- | --- |
@@ -246,7 +325,7 @@ spots (independent artists absent from every provider), not pipeline bugs.
 
 ---
 
-## 10. Pitfalls learned the hard way
+## 11. Pitfalls learned the hard way
 
 | Symptom | Cause |
 | --- | --- |
@@ -258,10 +337,15 @@ spots (independent artists absent from every provider), not pipeline bugs.
 | Every track shows the reissue year | year picked from the winner, not the earliest |
 | Romanised artists reappear after restart | aliases were in memory only |
 | Build fails with `pages-manifest.json` | built while the service was running |
+| Manifest icon 404, install prompt never appears | icon referenced a path that was not in `public/` |
+| Seeking jumps back after reload | service worker cached a `206` audio response |
+| Lock screen shows nothing | Media Session metadata never set |
+| Audio dies when the phone screen locks | `playbackState` not published |
+| "Play button missing" on a phone | mobile shell uses cards, not `Play <title>` rows |
 
 ---
 
-## 11. Conventions
+## 12. Conventions
 
 - TypeScript, strict. Imports are extensionless (Next resolves TS directly).
 - API handlers go through `withAuth` (`src/core/api.ts`) for token checks and
