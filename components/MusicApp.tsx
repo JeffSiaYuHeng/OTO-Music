@@ -7,6 +7,7 @@ import Sidebar, { type LibraryView } from "./shell/Sidebar";
 import HomeView from "./shell/HomeView";
 import TrackList from "./shell/TrackList";
 import GroupGrid from "./shell/GroupGrid";
+import ProfileView from "./shell/ProfileView";
 import type { Group } from "@/src/library/collections";
 import DownloadView from "./shell/DownloadView";
 import PlayBar, { type RightPanelMode } from "./shell/PlayBar";
@@ -365,6 +366,8 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onRefreshTasks={() => void refreshTasks()}
               onLibraryChanged={() => void refreshLibrary()}
             />
+          ) : view === "account" && !playlist ? (
+            <ProfileView />
           ) : openGroup ? (
             <TrackList
               songs={openGroup.songs}

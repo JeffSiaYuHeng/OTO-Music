@@ -114,6 +114,7 @@ export default function TrackList({
     artists: 'Artists',
     albums: 'Albums',
     songs: 'Songs',
+    account: 'Account',
   }[view];
 
   return (

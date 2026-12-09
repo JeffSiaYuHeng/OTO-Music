@@ -25,21 +25,32 @@ function detectPlatform(): DevicePlatform {
   return 'web';
 }
 
-function defaultName(platform: DevicePlatform): string {
-  switch (platform) {
-    case 'ios':
-      return 'iPhone';
-    case 'android':
-      return 'Android';
-    case 'macos':
-      return 'Mac';
-    case 'windows':
-      return 'Windows PC';
-    case 'linux':
-      return 'Linux';
-    default:
-      return 'Browser';
-  }
+/**
+ * A readable default name, disambiguated with a short suffix.
+ *
+ * Two browsers on the same OS both produced "Linux" in the device picker, which
+ * makes it impossible to tell which one is playing. A 3-character suffix is
+ * enough to distinguish them without looking like a machine id.
+ */
+function defaultName(platform: DevicePlatform, id: string): string {
+  const base = (() => {
+    switch (platform) {
+      case 'ios':
+        return 'iPhone';
+      case 'android':
+        return 'Android';
+      case 'macos':
+        return 'Mac';
+      case 'windows':
+        return 'Windows PC';
+      case 'linux':
+        return 'Linux';
+      default:
+        return 'Browser';
+    }
+  })();
+  const suffix = id.replace(/^dev_/, '').slice(0, 3).toUpperCase();
+  return suffix ? `${base} ${suffix}` : base;
 }
 
 export function getDeviceId(): string {
@@ -63,11 +74,11 @@ export function getDeviceName(): string {
   try {
     const saved = localStorage.getItem(NAME_KEY);
     if (saved) return saved;
-    const name = defaultName(detectPlatform());
+    const name = defaultName(detectPlatform(), getDeviceId());
     localStorage.setItem(NAME_KEY, name);
     return name;
   } catch {
-    return defaultName(detectPlatform());
+    return defaultName(detectPlatform(), getDeviceId());
   }
 }
 

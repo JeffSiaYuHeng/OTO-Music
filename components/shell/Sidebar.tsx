@@ -3,7 +3,15 @@
 import { useMemo, useState } from "react";
 import type { Song } from "../types";
 
-export type LibraryView = "home" | "library" | "songs" | "albums" | "artists" | "recent" | "download";
+export type LibraryView =
+  | "home"
+  | "library"
+  | "songs"
+  | "albums"
+  | "artists"
+  | "recent"
+  | "download"
+  | "account";
 
 interface SidebarProps {
   songs: Song[];
@@ -23,6 +31,14 @@ function NavIcon({ id, active }: { id: LibraryView | "playlist" | "add"; active?
     return (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
+      </svg>
+    );
+  }
+  if (id === "account") {
+    return (
+      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="8" r="3.6" />
+        <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
       </svg>
     );
   }
@@ -248,6 +264,12 @@ export default function Sidebar({
             label="Add Music"
             onClick={onOpenDownload}
             badge={downloadActive ? 1 : undefined}
+          />
+          <Row
+            active={!playlist && view === "account"}
+            icon={<NavIcon id="account" active={!playlist && view === "account"} />}
+            label="Account"
+            onClick={() => onView("account")}
           />
         </Section>
       </div>
