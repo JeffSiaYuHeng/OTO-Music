@@ -12,7 +12,13 @@ export const runtime = 'nodejs';
  * creates nothing when the track already exists.
  */
 export const POST = withAuth(async ({ req }) => {
-  const body = (await req.json().catch(() => ({}))) as { query?: string; force?: boolean };
+  const body = (await req.json().catch(() => ({}))) as {
+    query?: string;
+    force?: boolean;
+    /** Expected length in seconds, from a playlist export. Enables the check
+     *  that catches a search returning a different recording. */
+    duration?: number;
+  };
   const query = (body.query ?? '').trim();
   if (!query) return jsonError('query is required', 400);
 
@@ -22,7 +28,7 @@ export const POST = withAuth(async ({ req }) => {
     if (Object.keys(duplicates).length > 0) return jsonOk({ duplicates, task: null });
   }
 
-  return jsonOk({ duplicates: {}, task: enqueueDownload(query) });
+  return jsonOk({ duplicates: {}, task: enqueueDownload(query, body.duration) });
 });
 
 export const GET = withAuth(async () => jsonOk(listTasks()));

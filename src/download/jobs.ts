@@ -60,7 +60,7 @@ export function clearFinished(): number {
   return removed;
 }
 
-export function enqueueDownload(query: string): DownloadTask {
+export function enqueueDownload(query: string, expectedDuration?: number): DownloadTask {
   const inputType = detectInputType(query);
   const now = Date.now();
   const task: DownloadTask = {
@@ -76,6 +76,9 @@ export function enqueueDownload(query: string): DownloadTask {
     createdAt: now,
     updatedAt: now,
   };
+  if (expectedDuration && expectedDuration > 0) {
+    (task as DownloadTask & { expectedDuration?: number }).expectedDuration = expectedDuration;
+  }
   tasks.set(task.id, task);
   queue.push(task.id);
   prune();
@@ -103,6 +106,7 @@ async function execute(id: string): Promise<void> {
   patch(id, { status: 'downloading', message: 'Starting download…' });
 
   try {
+    const expected = (task as DownloadTask & { expectedDuration?: number }).expectedDuration;
     const result = await runDownloadPipeline(task.query, task.inputType, (e) => {
       if (e.percent !== undefined) {
         patch(id, {
@@ -117,13 +121,19 @@ async function execute(id: string): Promise<void> {
       } else if (e.message) {
         patch(id, { message: e.message });
       }
-    });
+    }, expected);
 
+    const mismatch = result.verification && !result.verification.ok;
     patch(id, {
       status: 'done',
       progress: 100,
       filename: result.filename,
-      message: `Saved as ${result.filename}`,
+      // A mismatch is reported rather than hidden: the file is kept, but the
+      // user needs to know it may be the wrong recording.
+      message: mismatch
+        ? `Saved as ${result.filename} — check: ${result.verification!.problems.join('; ')}`
+        : `Saved as ${result.filename}`,
+      ...(mismatch ? { error: result.verification!.problems.join('; ') } : {}),
     });
 
     void regenerateCatalog().catch(() => {});

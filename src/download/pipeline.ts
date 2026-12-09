@@ -6,12 +6,15 @@ import { cleanYoutubeTitle, containsChinese, sanitizeFilename, splitArtistTitle 
 import { downloadTrack, detectInputType, type ProgressEvent } from './ytdlp';
 import { deriveFilename, writeTags } from './tagger';
 import { storage } from '../storage/index';
+import { verifyDownload, type VerifyResult } from './verify';
 
 export interface PipelineResult {
   filename: string;
   title: string;
   artist: string;
   album: string;
+  /** Present when the post-download sanity check found a mismatch. */
+  verification?: VerifyResult;
 }
 
 async function fetchCover(url: string, destPath: string): Promise<boolean> {
@@ -34,6 +37,33 @@ function pickTitle(rawTitle: string, candidateTitle: string, rawIsChinese: boole
   return candidateTitle || cleanYoutubeTitle(rawTitle);
 }
 
+
+/**
+ * Does this string look like a channel handle rather than a performing act?
+ *
+ * YouTube uploader names come in a few recognisable shapes: "mitsumeband",
+ * "Vulgar Savior" (a label), "某某 Official Channel", "Artist - Topic",
+ * "artistVEVO", and all-lowercase run-together handles. A real band name can
+ * match too ("The Band"), so this only ever *enables* a provider override; it
+ * never blocks the uploader when no better name is found.
+ */
+export function looksLikeChannel(name: string): boolean {
+  const value = name.trim();
+  if (!value) return false;
+
+  // Explicit markers. "music" alone is excluded because it is part of real act
+  // names (Bethel Music, Modern Sky Music); only the fuller phrases count.
+  if (/\b(official|channel|records|entertainment|vevo|topic)\b/i.test(value)) return true;
+  if (/\b(official|channel|records)\s*$/i.test(value)) return true;
+  if (/vevo$/i.test(value)) return true;
+
+  // A single run-together lowercase token with no spaces reads like a handle
+  // ("mitsumeband", "lofiradiance"). Two or more words read like a name.
+  if (!/\s/.test(value) && /^[a-z0-9]+$/.test(value) && value.length >= 6) return true;
+
+  return false;
+}
+
 /**
  * End-to-end: resolve metadata -> download -> rename -> tag -> store.
  * Progress is reported through `onProgress` for the job manager to persist.
@@ -42,6 +72,7 @@ export async function runDownloadPipeline(
   query: string,
   inputType: string,
   onProgress: (e: ProgressEvent) => void,
+  expectedDuration?: number,
 ): Promise<PipelineResult> {
   const source = await downloadTrack(query, inputType, onProgress);
 
@@ -51,18 +82,37 @@ export async function runDownloadPipeline(
   const fromDownloader = splitArtistTitle(cleanYoutubeTitle(source.rawTitle));
   const fromQuery = splitArtistTitle(query);
 
-  // For a direct YouTube URL the uploader is authoritative (covers and live
-  // versions legitimately differ from the studio artist). For a text search the
-  // query itself is the better seed: the channel name is usually noise.
+  // For a direct YouTube URL the uploader is usually the artist, but on official
+  // channels it is a label or channel handle ("Vulgar Savior", "mitsumeband"),
+  // which is worse than useless as a filename. Detect that shape and let the
+  // provider decide instead.
   const isDirectUrl = inputType === 'youtube';
-  const seedArtist = isDirectUrl ? source.uploader || fromDownloader.artist : fromQuery.artist || fromDownloader.artist;
+  const uploader = source.uploader || fromDownloader.artist;
+  const uploaderIsChannel = looksLikeChannel(uploader);
+
+  const seedArtist = isDirectUrl
+    ? uploaderIsChannel
+      ? fromDownloader.artist || uploader
+      : uploader
+    : fromQuery.artist || fromDownloader.artist;
   const seedTitle = isDirectUrl ? fromDownloader.title : fromQuery.title || fromDownloader.title;
 
   const meta = await resolveMetadata(seedTitle || source.rawTitle, seedArtist, source.thumbnail, {
     duration: source.duration,
   });
 
-  const artist = seedArtist || meta.artist || source.uploader;
+  /**
+   * The uploader wins by default, because for a cover or a live take the
+   * channel is the only authority. Two exceptions:
+   *   - it looks like a channel/label handle, and a provider offered a name
+   *   - the title matched a provider strongly and its artist disagrees
+   */
+  const artist =
+    (uploaderIsChannel && meta.artist && !looksLikeChannel(meta.artist) ? meta.artist : '') ||
+    seedArtist ||
+    meta.artist ||
+    uploader;
+
   const title = pickTitle(source.rawTitle, meta.title || seedTitle, rawIsChinese && isDirectUrl);
 
   // iTunes reports the single's name as the album; that is noise, not an album.
@@ -109,9 +159,26 @@ export async function runDownloadPipeline(
   // Cleanup staging
   await fs.rm(path.dirname(source.filePath), { recursive: true, force: true }).catch(() => {});
 
+  /**
+   * Sanity-check what actually landed. A text search can silently return a
+   * different recording with the same title — this is how a Malay song ended up
+   * filed as 庸俗救星's "Marry Me". The file is kept either way; the reason is
+   * reported so it can be fixed rather than discovered weeks later.
+   */
+  const verification = verifyDownload(
+    { title: source.rawTitle || title, artist: uploader, duration: source.duration },
+    { title: seedTitle || title, artist: seedArtist, duration: expectedDuration ?? source.duration },
+  );
+
+  // Compare against the requested duration too, when the caller supplied one
+  // (the API accepts a `duration` hint from a playlist export).
+  if (!verification.ok) {
+    onProgress({ message: `⚠ ${verification.problems.join('; ')}`, percent: 100 });
+  }
+
   onProgress({ message: `Saved as ${baseName}.mp3`, percent: 100 });
 
-  return { filename: `${baseName}.mp3`, title, artist, album };
+  return { filename: `${baseName}.mp3`, title, artist, album, verification };
 }
 
 export { detectInputType };

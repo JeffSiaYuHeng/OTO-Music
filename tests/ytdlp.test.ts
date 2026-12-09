@@ -55,3 +55,26 @@ test('queryVariants strips bracketed suffixes', () => {
 test('queryVariants leaves a plain title untouched', () => {
   assert.deepEqual(queryVariants('Hotel California'), ['Hotel California']);
 });
+
+test('looksLikeChannel spots handles but not band names', async () => {
+  const { looksLikeChannel } = await import('../src/download/pipeline');
+
+  // Real cases that produced bad filenames.
+  assert.equal(looksLikeChannel('mitsumeband'), true, 'run-together handle');
+  assert.equal(looksLikeChannel('Vulgar Savior'), false, 'looks like a name; provider decides');
+
+  // Explicit markers.
+  assert.equal(looksLikeChannel('Modern Sky Official'), true);
+  assert.equal(looksLikeChannel('Capital Artists Official Channel'), true);
+  assert.equal(looksLikeChannel('SomeArtist - Topic'), true);
+  assert.equal(looksLikeChannel('ArtistVEVO'), true);
+  assert.equal(looksLikeChannel('Lofi Records'), true);
+
+  // Must not false-positive on ordinary acts — this only enables an override,
+  // so a wrong yes means a possible wrong rename.
+  assert.equal(looksLikeChannel('Air Supply'), false);
+  assert.equal(looksLikeChannel('The Band'), false);
+  assert.equal(looksLikeChannel('庸俗救星Vulgar Savior'), false);
+  assert.equal(looksLikeChannel('ミツメ'), false);
+  assert.equal(looksLikeChannel(''), false);
+});
