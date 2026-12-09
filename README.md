@@ -76,11 +76,40 @@ All write endpoints require the token via `X-OTO-Key`, `Authorization: Bearer`,
 
 ## Deploy
 
+**systemd (user unit, no sudo, survives reboot)**
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp deploy/oto-music.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now oto-music
+```
+
+`ExecStart` points at the mise npm shim because systemd does not read shell
+profiles. Logs: `journalctl --user -u oto-music -f`.
+
+**Docker**
+
 ```bash
 docker compose -f deploy/docker-compose.yml up -d --build
-# or
-sudo cp deploy/oto-music.service /etc/systemd/system/ && sudo systemctl enable --now oto-music
 ```
+
+**QR access**
+
+```bash
+./scripts/qr.sh              # QR for Tailscale + LAN, with token
+./scripts/qr.sh --no-token   # URLs only
+```
+
+## Importing a playlist order
+
+```bash
+python3 scripts/import-order.py spotify-liked-songs.json
+```
+
+The library then renders in that order. Matching is re-resolved on every
+request, so retagging a track (which changes its filename) does not break the
+order. Unmatched entries are reported instead of silently dropped.
 
 ## Migration notes
 
