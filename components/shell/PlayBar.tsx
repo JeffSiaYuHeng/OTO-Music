@@ -173,7 +173,7 @@ export default function PlayBar({
         onEnded={() => step(1)}
       />
 
-      <div className="oto-glass pointer-events-auto flex h-[60px] w-full max-w-[740px] items-center gap-3 rounded-full pl-4 pr-3">
+      <div className="oto-glass pointer-events-auto hidden md:flex h-[60px] w-full max-w-[740px] items-center gap-3 rounded-full pl-4 pr-3">
         <div className="flex shrink-0 items-center gap-1">
           <button
             onClick={onToggleShuffle}

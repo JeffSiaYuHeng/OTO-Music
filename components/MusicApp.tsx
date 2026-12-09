@@ -10,6 +10,8 @@ import DownloadView from "./shell/DownloadView";
 import PlayBar, { type RightPanelMode } from "./shell/PlayBar";
 import RightDrawer from "./shell/RightDrawer";
 import FullscreenPlayer from "./shell/FullscreenPlayer";
+import MobileLibraryHub from "./shell/MobileLibraryHub";
+import MobileBottomDock, { type MobileTab } from "./shell/MobileBottomDock";
 import { EditModal, ConfirmModal } from "./Modals";
 import type { DownloadTask, Song } from "./types";
 
@@ -216,14 +218,33 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const missingBinaries = Object.entries(binaries).filter(([, v]) => !v).map(([k]) => k);
   const downloadActive = tasks.some((t) => t.status === "queued" || t.status === "downloading");
 
-  const mobileTabs: Array<{ id: LibraryView; label: string }> = [
-    { id: "home", label: "Home" },
-    { id: "recent", label: "Recent" },
-    { id: "artists", label: "Artists" },
-    { id: "albums", label: "Albums" },
-    { id: "songs", label: "Songs" },
-    { id: "download", label: "+ Add" },
-  ];
+  const [mobileSearchActive, setMobileSearchActive] = useState(false);
+
+  const mobileTab: MobileTab =
+    view === "download" && !playlist
+      ? "add"
+      : mobileSearchActive && view === "songs" && !playlist
+        ? "search"
+        : view === "home" && !playlist
+          ? "home"
+          : "library";
+
+  const handleMobileTab = (tab: MobileTab) => {
+    setPlaylist(null);
+    if (tab === "home") {
+      setMobileSearchActive(false);
+      setView("home");
+    } else if (tab === "library") {
+      setMobileSearchActive(false);
+      setView("library");
+    } else if (tab === "add") {
+      setMobileSearchActive(false);
+      setView("download");
+    } else if (tab === "search") {
+      setMobileSearchActive(true);
+      setView("songs");
+    }
+  };
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-base text-label">
@@ -246,29 +267,6 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           Missing binaries: {missingBinaries.join(", ")}
         </p>
       )}
-
-      <nav
-        aria-label="Mobile navigation"
-        className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[var(--sep)] bg-[#141416] px-3 py-2 md:hidden"
-      >
-        {mobileTabs.map((tab) => {
-          const active = !playlist && view === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => {
-                setPlaylist(null);
-                setView(tab.id);
-              }}
-              className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
-                active ? "bg-[var(--tint)] text-white" : "bg-white/8 text-label-2"
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </nav>
 
       <div className="relative flex min-h-0 flex-1">
         <Sidebar
@@ -299,6 +297,25 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onPlayAlbum={playAlbum}
               onShuffleAll={shuffleAll}
               onNavigate={(v) => setView(v)}
+            />
+          ) : view === "library" && !playlist ? (
+            <MobileLibraryHub
+              songs={songs}
+              playlists={Object.keys(playlistMap)}
+              currentId={current?.id}
+              playing={isPlayingCurrent}
+              onSelectView={(v) => {
+                setMobileSearchActive(false);
+                setPlaylist(null);
+                setView(v);
+              }}
+              onSelectPlaylist={(name) => {
+                setMobileSearchActive(false);
+                setPlaylist(name);
+                setView("songs");
+              }}
+              onCreatePlaylist={(name) => void handleCreatePlaylist(name)}
+              onPlay={play}
             />
           ) : view === "download" && !playlist ? (
             <DownloadView
@@ -357,6 +374,18 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           />
         )}
       </div>
+
+      <MobileBottomDock
+        activeTab={mobileTab}
+        song={current}
+        playing={isPlayingCurrent}
+        onSelectTab={handleMobileTab}
+        onOpenFullscreen={() => {
+          if (current) setFullscreen(true);
+        }}
+        onTogglePlay={() => window.dispatchEvent(new CustomEvent("oto:toggle"))}
+        onNext={() => window.dispatchEvent(new CustomEvent("oto:step", { detail: 1 }))}
+      />
 
       {fullscreen && current && (
         <FullscreenPlayer

@@ -93,6 +93,7 @@ export default function TrackList({
 
   const heading = playlist ?? {
     home: 'Home',
+    library: 'Library',
     download: 'Add Music',
     recent: 'Recently Added',
     artists: 'Artists',
@@ -164,7 +165,7 @@ export default function TrackList({
           </div>
 
           <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin" style={{ scrollbarGutter: "stable" }}>
-            <ul role="list" className="cascade pb-28">
+            <ul role="list" className="cascade pb-36 md:pb-28">
               {visible.map((song, index) => {
                 const active = song.id === currentId;
                 return (

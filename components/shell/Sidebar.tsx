@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { Song } from "../types";
 
-export type LibraryView = "home" | "songs" | "albums" | "artists" | "recent" | "download";
+export type LibraryView = "home" | "library" | "songs" | "albums" | "artists" | "recent" | "download";
 
 interface SidebarProps {
   songs: Song[];

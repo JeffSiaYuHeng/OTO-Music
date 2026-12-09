@@ -153,7 +153,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   return (
     <section className="view-enter flex min-w-0 flex-1 flex-col overflow-hidden" aria-label="Add Music">
       <div
-        className="flex-1 overflow-y-auto scrollbar-thin px-6 pb-28 sm:px-9"
+        className="flex-1 overflow-y-auto scrollbar-thin px-6 pb-36 md:pb-28 sm:px-9"
         style={{ paddingTop: "max(var(--space-6), env(safe-area-inset-top))" }}
       >
         {/* Header + Segmented Switcher */}
