@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Song } from "../types";
-import { fmtTime } from "@/lib/client";
+import { fmtTime, getAccessKey } from "@/lib/client";
 import {
   registerHandlers,
   setMetadata,
@@ -48,6 +48,119 @@ export default function PlayBar({
   const scrubActive = scrubbing || scrubHover;
 
   const song = currentIndex >= 0 ? queue[currentIndex] : undefined;
+
+  /**
+   * Remote control channel.
+   *
+   * The audio element is the only thing that can actually play, so the server
+   * cannot act alone: it broadcasts a command and this client applies it. The
+   * same path serves an MCP tool call, an automation, or a future remote UI.
+   */
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('EventSource' in window)) return;
+
+    const source = new EventSource('/api/player/events');
+
+    source.onmessage = (event) => {
+      let envelope: { seq: number; command: { type: string; id?: string; position?: number; volume?: number } };
+      try {
+        envelope = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      const cmd = envelope.command;
+      const audio = audioRef.current;
+
+      switch (cmd.type) {
+        case 'play':
+          if (cmd.id) {
+            // Playing a specific track is the parent's job: it owns the queue.
+            window.dispatchEvent(new CustomEvent('oto:play-id', { detail: cmd.id }));
+          } else if (audio) {
+            void audio.play().then(() => setPlaying(true)).catch(() => {});
+          }
+          break;
+        case 'pause':
+          audio?.pause();
+          setPlaying(false);
+          break;
+        case 'toggle':
+          window.dispatchEvent(new CustomEvent('oto:toggle'));
+          break;
+        case 'next':
+          step(1);
+          break;
+        case 'previous':
+          step(-1);
+          break;
+        case 'seek':
+          if (audio && typeof cmd.position === 'number') {
+            audio.currentTime = cmd.position;
+            setProgress(cmd.position);
+          }
+          break;
+        case 'volume':
+          if (audio && typeof cmd.volume === 'number') {
+            audio.volume = cmd.volume;
+            setVolume(cmd.volume);
+          }
+          break;
+        case 'stop':
+          if (audio) {
+            audio.pause();
+            audio.currentTime = 0;
+            setProgress(0);
+            setPlaying(false);
+          }
+          break;
+      }
+    };
+
+    return () => source.close();
+    // step/refs are stable enough for this channel; re-subscribing on every
+    // render would drop commands mid-flight.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /**
+   * Report state back to the server so "what is playing" can be answered
+   * without a DOM. Throttled to one update per 5s: the server only needs a
+   * rough position, and this runs while audio plays.
+   */
+  const lastReport = useRef({ at: 0, position: -1 });
+  useEffect(() => {
+    if (!song) return;
+    const now = Date.now();
+    const moved = Math.abs(progress - lastReport.current.position) > 3;
+    if (now - lastReport.current.at < 5000 && !moved) return;
+    lastReport.current = { at: now, position: progress };
+
+    // The state endpoint is a write, so it needs the access key; the browser
+    // already holds it from `?key=` (see lib/client.ts).
+    const key = getAccessKey();
+    void fetch('/api/player/state', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(key ? { 'x-oto-key': key } : {}),
+      },
+      body: JSON.stringify({
+        id: song.id,
+        title: song.title,
+        artist: song.artist,
+        album: song.album,
+        duration: duration || song.duration || 0,
+        coverUrl: song.coverUrl || undefined,
+        position: Math.round(progress),
+        playing,
+        volume,
+      }),
+    }).catch(() => {
+      /* reporting is best-effort; playback must not depend on it */
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [song?.id, playing, Math.round(progress / 5)]);
+
 
   // Publish the track to the OS so the lock screen and headset controls show it.
   // The fields are destructured first: depending on the `song` object would

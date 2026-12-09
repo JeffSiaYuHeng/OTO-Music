@@ -166,6 +166,29 @@ TOOLS = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "oto_now_playing",
+        "description": "What is currently playing, and whether any player is connected.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "oto_playback_control",
+        "description": "Control playback on a connected OTO Music player (browser/app). The command is broadcast over SSE; check 'clients' in the response to see whether anything was listening.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["play", "pause", "toggle", "next", "previous", "seek", "volume", "stop"],
+                },
+                "id": {"type": "string", "description": "Track id to play (action=play)"},
+                "position": {"type": "number", "description": "Seconds (action=seek)"},
+                "volume": {"type": "number", "description": "0..1 (action=volume)"},
+            },
+            "required": ["action"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -289,6 +312,16 @@ def handle_tool(name, args):
             method="POST",
             body={"source": args.get("source") or "mcp", "entries": entries},
         )
+
+    if name == "oto_now_playing":
+        return api_call("/api/player/state")
+
+    if name == "oto_playback_control":
+        body = {"action": args.get("action")}
+        for key in ("id", "position", "volume"):
+            if args.get(key) is not None:
+                body[key] = args[key]
+        return api_call("/api/player/control", method="POST", body=body)
 
     return True, f"Unknown tool: {name}"
 

@@ -148,6 +148,33 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     setCurrentIndex(0);
   }
 
+  /**
+   * Play a specific track by id, from a remote command.
+   *
+   * The queue comes from the library so "next" keeps working afterwards; if the
+   * id is not in the current queue (a track just imported, say) it is appended
+   * rather than silently ignored.
+   */
+  useEffect(() => {
+    const onPlayId = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (!id) return;
+      const idx = libraryQueue.findIndex((s) => s.id === id);
+      if (idx >= 0) {
+        setCustomQueue(null);
+        setCurrentIndex(idx);
+        return;
+      }
+      const found = songs.find((s) => s.id === id);
+      if (found) {
+        setCustomQueue([found, ...libraryQueue.filter((s) => s.id !== id)]);
+        setCurrentIndex(0);
+      }
+    };
+    window.addEventListener('oto:play-id', onPlayId);
+    return () => window.removeEventListener('oto:play-id', onPlayId);
+  }, [libraryQueue, songs]);
+
   function shuffleAll() {
     if (songs.length === 0) return;
     const copy = [...songs];
