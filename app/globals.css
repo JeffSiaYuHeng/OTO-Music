@@ -215,3 +215,14 @@
   0%   { transform: scale(1.55) translate3d(6%, 5%, 0) rotate(172deg); }
   100% { transform: scale(1.42) translate3d(-5%, -4%, 0) rotate(188deg); }
 }
+
+@keyframes oto-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.88) translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}

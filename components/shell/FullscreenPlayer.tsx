@@ -57,14 +57,79 @@ export default function FullscreenPlayer({
   const [loadingLyrics, setLoadingLyrics] = useState(true);
   const [scrubbing, setScrubbing] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [showCredits, setShowCredits] = useState(false);
+  const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
+  const [playlists, setPlaylists] = useState<Record<string, string[]>>({});
+  const [starred, setStarred] = useState(false);
+  const [menuNotice, setMenuNotice] = useState<string | null>(null);
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const mobileActiveLineRef = useRef<HTMLButtonElement | null>(null);
 
   const requestClose = useCallback(() => {
     if (closing) return;
+    setMenuOpen(false);
     setClosing(true);
     setTimeout(() => onClose(), 230);
   }, [closing, onClose]);
+
+  const notify = (msg: string) => {
+    setMenuNotice(msg);
+    setTimeout(() => setMenuNotice((cur) => (cur === msg ? null : cur)), 2000);
+  };
+
+  const openPlaylistPicker = async () => {
+    setShowPlaylistPicker((v) => !v);
+    try {
+      const res = await fetch("/api/playlists");
+      const json = await res.json();
+      if (json?.ok && json.data) setPlaylists(json.data);
+      else if (json && typeof json === "object" && !json.error) setPlaylists(json);
+    } catch {
+      // ignore
+    }
+  };
+
+  const addToPlaylist = async (name: string) => {
+    const existing = playlists[name] || [];
+    if (existing.includes(song.id)) {
+      notify(`Already in ${name}`);
+      return;
+    }
+    const nextMap = { ...playlists, [name]: [...existing, song.id] };
+    setPlaylists(nextMap);
+    try {
+      const key = typeof window !== "undefined" ? localStorage.getItem("oto_access_key") || "" : "";
+      await fetch("/api/playlists", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...(key ? { "x-access-key": key } : {}),
+        },
+        body: JSON.stringify(nextMap),
+      });
+      notify(`Added to ${name}`);
+      setShowPlaylistPicker(false);
+      setMenuOpen(false);
+    } catch {
+      notify("Could not save playlist");
+    }
+  };
+
+  const handleShare = async () => {
+    const text = `${song.title} — ${song.artist}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: song.title, text, url: window.location.href });
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+        notify("Copied song info");
+      }
+    } catch {
+      // cancelled
+    }
+    setMenuOpen(false);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -224,40 +289,93 @@ export default function FullscreenPlayer({
             </div>
 
             <div className="mt-7 flex items-center justify-between gap-3">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <h2 className="truncate text-[20px] font-bold tracking-tight text-white">{song.title}</h2>
                 <p className="mt-0.5 truncate text-[16px] text-white/70">{song.artist}</p>
               </div>
-              <button
-                onClick={requestClose}
-                aria-label="Minimize"
-                className="press grid size-8 shrink-0 place-items-center rounded-full bg-white/12 text-white/85"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStarred((v) => !v);
+                    notify(!starred ? "Favorited" : "Removed favorite");
+                  }}
+                  aria-label="Favorite"
+                  className="press grid size-8 place-items-center rounded-full bg-white/12 text-white"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill={starred ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPlaylistPicker(false);
+                    setMenuOpen((v) => !v);
+                  }}
+                  aria-label="More options"
+                  className="press grid size-8 place-items-center rounded-full bg-white/12 text-white"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <circle cx="5" cy="12" r="2" />
+                    <circle cx="12" cy="12" r="2" />
+                    <circle cx="19" cy="12" r="2" />
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
         ) : mobileMode === "lyrics" ? (
           /* Mode B: Compact Header + Full Synced Lyrics */
           <div className="flex min-h-0 flex-1 flex-col">
-            <button
-              type="button"
-              onClick={() => setMobileMode("artwork")}
-              className="mb-4 flex items-center gap-3 text-left"
-            >
-              {song.coverUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={song.coverUrl} alt="" className="size-12 shrink-0 rounded-[10px] object-cover shadow-md" />
-              ) : (
-                <span className="grid size-12 shrink-0 place-items-center rounded-[10px] bg-white/10 text-white/60">♪</span>
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[16px] font-bold text-white">{song.title}</p>
-                <p className="truncate text-[13px] text-white/70">{song.artist}</p>
+            <div className="mb-4 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileMode("artwork")}
+                className="flex min-w-0 flex-1 items-center gap-3 text-left"
+              >
+                {song.coverUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={song.coverUrl} alt="" className="size-12 shrink-0 rounded-[10px] object-cover shadow-md" />
+                ) : (
+                  <span className="grid size-12 shrink-0 place-items-center rounded-[10px] bg-white/10 text-white/60">♪</span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[16px] font-bold text-white">{song.title}</p>
+                  <p className="truncate text-[13px] text-white/70">{song.artist}</p>
+                </div>
+              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStarred((v) => !v);
+                    notify(!starred ? "Favorited" : "Removed favorite");
+                  }}
+                  aria-label="Favorite"
+                  className="press grid size-8 place-items-center rounded-full bg-white/12 text-white"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill={starred ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPlaylistPicker(false);
+                    setMenuOpen((v) => !v);
+                  }}
+                  aria-label="More options"
+                  className="press grid size-8 place-items-center rounded-full bg-white/12 text-white"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <circle cx="5" cy="12" r="2" />
+                    <circle cx="12" cy="12" r="2" />
+                    <circle cx="19" cy="12" r="2" />
+                  </svg>
+                </button>
               </div>
-            </button>
+            </div>
 
             <div
               className="no-scrollbar flex-1 overflow-y-auto py-6"
@@ -465,6 +583,233 @@ export default function FullscreenPlayer({
           </div>
         </div>
       </div>
+
+      {/* iOS 26 Liquid Glass ••• Context Menu */}
+      {menuOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/20 md:hidden"
+          onClick={() => setMenuOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="oto-glass absolute right-5 top-24 w-[264px] overflow-hidden rounded-[22px] text-white"
+            style={{
+              transformOrigin: "top right",
+              animation: "oto-menu-in 260ms cubic-bezier(0.32, 0.72, 0, 1) both",
+            }}
+          >
+            {/* Top 3-column Quick Action Bar */}
+            <div className="grid grid-cols-3 divide-x divide-white/10 border-b border-white/12 py-2.5 text-center">
+              <button
+                type="button"
+                onClick={() => void openPlaylistPicker()}
+                className="press flex flex-col items-center gap-1 py-1 text-[11px] font-medium text-white/90"
+              >
+                <span className="grid size-7 place-items-center rounded-full bg-white/14">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                </span>
+                <span>Add</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStarred((v) => !v);
+                  notify(!starred ? "Favorited" : "Removed favorite");
+                  setMenuOpen(false);
+                }}
+                className="press flex flex-col items-center gap-1 py-1 text-[11px] font-medium text-white/90"
+              >
+                <span className="grid size-7 place-items-center rounded-full bg-white/14">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill={starred ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                  </svg>
+                </span>
+                <span>{starred ? "Starred" : "Favorite"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleShare()}
+                className="press flex flex-col items-center gap-1 py-1 text-[11px] font-medium text-white/90"
+              >
+                <span className="grid size-7 place-items-center rounded-full bg-white/14">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                    <polyline points="16 6 12 2 8 6" />
+                    <line x1="12" y1="2" x2="12" y2="15" />
+                  </svg>
+                </span>
+                <span>Share</span>
+              </button>
+            </div>
+
+            {/* Inline Playlist Picker */}
+            {showPlaylistPicker && (
+              <div className="max-h-40 overflow-y-auto border-b border-white/12 bg-white/[0.04] px-3 py-2">
+                <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/55">Choose Playlist</p>
+                {Object.keys(playlists).length === 0 ? (
+                  <p className="py-1 text-xs text-white/55">No playlists yet</p>
+                ) : (
+                  <div className="space-y-1">
+                    {Object.keys(playlists).map((name) => (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => void addToPlaylist(name)}
+                        className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[13px] font-medium text-white hover:bg-white/10"
+                      >
+                        <span className="truncate">{name}</span>
+                        <span className="text-[11px] text-white/50">{playlists[name]?.length || 0}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Menu List Items */}
+            <div className="divide-y divide-white/10 py-1 text-[14px]">
+              <button
+                type="button"
+                onClick={() => void openPlaylistPicker()}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/10"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                  <line x1="8" y1="6" x2="21" y2="6" />
+                  <line x1="8" y1="12" x2="21" y2="12" />
+                  <line x1="8" y1="18" x2="15" y2="18" />
+                  <line x1="3" y1="18" x2="5" y2="18" />
+                </svg>
+                <span>Add to Playlist</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setMobileMode("queue");
+                }}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/10"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                  <line x1="3" y1="6" x2="21" y2="6" />
+                  <line x1="3" y1="12" x2="21" y2="12" />
+                  <line x1="3" y1="18" x2="21" y2="18" />
+                </svg>
+                <span>View Up Next</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setShowCredits(true);
+                }}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/10"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <line x1="12" y1="10" x2="12" y2="16" />
+                  <circle cx="12" cy="7.2" r="0.8" fill="currentColor" />
+                </svg>
+                <span>View Credits</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (navigator.clipboard) {
+                    void navigator.clipboard.writeText(`${song.title} — ${song.artist}`);
+                    notify("Copied song info");
+                  }
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/10"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+                <span>Copy Song Info</span>
+              </button>
+              <button
+                type="button"
+                onClick={requestClose}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left text-white/80 hover:bg-white/10"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+                <span>Close Player</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* View Credits Sheet */}
+      {showCredits && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-6"
+          onClick={() => setShowCredits(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="oto-glass w-full max-w-[340px] rounded-[24px] p-5 text-white"
+            style={{ animation: "oto-menu-in 260ms cubic-bezier(0.32, 0.72, 0, 1) both" }}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-[17px] font-bold">Song Credits</h3>
+              <button
+                type="button"
+                onClick={() => setShowCredits(false)}
+                className="grid size-7 place-items-center rounded-full bg-white/12 text-xs text-white/80"
+              >
+                ✕
+              </button>
+            </div>
+            <dl className="space-y-2.5 text-[13px]">
+              <div className="flex justify-between gap-4">
+                <dt className="text-white/55">Title</dt>
+                <dd className="truncate font-medium text-right">{song.title}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-white/55">Artist</dt>
+                <dd className="truncate font-medium text-right">{song.artist}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-white/55">Album</dt>
+                <dd className="truncate font-medium text-right">{song.album || "Unknown Album"}</dd>
+              </div>
+              {song.year ? (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-white/55">Year</dt>
+                  <dd className="font-medium">{song.year}</dd>
+                </div>
+              ) : null}
+              {song.genre ? (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-white/55">Genre</dt>
+                  <dd className="truncate font-medium text-right">{song.genre}</dd>
+                </div>
+              ) : null}
+              <div className="flex justify-between gap-4">
+                <dt className="text-white/55">Duration</dt>
+                <dd className="tabular font-medium">{fmtTime(song.duration)}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      )}
+
+      {/* Subtle Action Feedback Pill */}
+      {menuNotice && (
+        <div
+          className="oto-glass pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 rounded-full px-4 py-1.5 text-[12px] font-semibold text-white"
+          style={{ animation: "oto-menu-in 220ms cubic-bezier(0.32, 0.72, 0, 1) both" }}
+        >
+          {menuNotice}
+        </div>
+      )}
 
       {/* ==================== DESKTOP LAYOUT (>= 768px) ==================== */}
       <div className="relative z-10 hidden items-center justify-between px-6 pt-5 md:flex">

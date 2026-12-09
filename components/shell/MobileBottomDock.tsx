@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import type { Song } from "../types";
 
 export type MobileTab = "home" | "library" | "add" | "search";
@@ -15,9 +16,9 @@ interface MobileBottomDockProps {
 }
 
 /**
- * iOS 26 Apple Music Liquid Glass Bottom Stack:
- * 1. Floating Mini-Player Pill (cover + title + play/pause + next)
- * 2. Floating Liquid Glass Bottom Tab Bar (Home · Library · Add · Search)
+ * iOS 26 Apple Music Liquid Glass Bottom Dock:
+ * - Expanded (at top / scrolling up): Mini-Player Pill + 4-tab bar (Home · Library · Add · Search)
+ * - Collapsed (scrolling down): 3-piece compact row [Active Tab Circle] [Mini-Player Pill] [Search Circle]
  */
 export default function MobileBottomDock({
   activeTab,
@@ -28,6 +29,42 @@ export default function MobileBottomDock({
   onTogglePlay,
   onNext,
 }: MobileBottomDockProps) {
+  const [collapsed, setCollapsed] = useState(false);
+  const lastScrollTopRef = useRef<WeakMap<EventTarget, number>>(new WeakMap());
+
+  // Expand automatically when switching tabs
+  useEffect(() => {
+    setCollapsed(false);
+  }, [activeTab]);
+
+  // Listen to any scrollable container on the page (capture phase)
+  useEffect(() => {
+    const onScroll = (e: Event) => {
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      // Ignore horizontal carousels
+      if (target.scrollHeight <= target.clientHeight + 24) return;
+      // Ignore fullscreen overlays
+      if (target.closest("[role=dialog]")) return;
+
+      const top = target.scrollTop;
+      const prev = lastScrollTopRef.current.get(target) ?? top;
+      const delta = top - prev;
+      lastScrollTopRef.current.set(target, top);
+
+      if (top <= 28) {
+        setCollapsed(false);
+      } else if (delta > 8 && top > 56) {
+        setCollapsed(true);
+      } else if (delta < -8) {
+        setCollapsed(false);
+      }
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    return () => window.removeEventListener("scroll", onScroll, { capture: true });
+  }, []);
+
   const tabs: Array<{ id: MobileTab; label: string; icon: (active: boolean) => React.ReactNode }> = [
     {
       id: "home",
@@ -72,84 +109,181 @@ export default function MobileBottomDock({
     },
   ];
 
+  const activeTabObj = tabs.find((t) => t.id === activeTab) ?? tabs[0];
+
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex flex-col gap-2 px-3 pb-3 md:hidden"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 md:hidden"
       style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
     >
-      {/* Floating Mini-Player Pill */}
-      {song && (
-        <div className="oto-glass pointer-events-auto flex h-[54px] items-center gap-2.5 rounded-full pl-2.5 pr-3">
-          <button
-            type="button"
-            onClick={onOpenFullscreen}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-          >
-            {song.coverUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={song.coverUrl} alt="" className="size-9 shrink-0 rounded-[9px] object-cover" />
-            ) : (
-              <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-white/10 text-sm text-white/60">♪</span>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-semibold leading-tight text-white">{song.title}</p>
-              <p className="truncate text-[11px] leading-tight text-white/65">{song.artist}</p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={onTogglePlay}
-            aria-label={playing ? "Pause" : "Play"}
-            className="press grid size-9 shrink-0 place-items-center rounded-full text-white hover:bg-white/10"
-          >
-            {playing ? (
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
-                <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
-                <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
-              </svg>
-            ) : (
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
-                <polygon points="7 4 20 12 7 20 7 4" />
-              </svg>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={onNext}
-            aria-label="Next"
-            className="press grid size-9 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/10"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M13 5v14l9-7-9-7zM2 5v14l9-7-9-7z" />
-            </svg>
-          </button>
-        </div>
-      )}
-
-      {/* Floating Liquid Glass Bottom Tab Bar */}
-      <nav
-        aria-label="Mobile tabs"
-        className="oto-glass pointer-events-auto grid h-[58px] grid-cols-4 items-center rounded-full px-2"
+      {/* Collapsed 3-Piece Bar (when scrolled down) */}
+      <div
+        className="flex items-center gap-2"
+        style={{
+          opacity: collapsed ? 1 : 0,
+          transform: collapsed ? "translateY(0) scale(1)" : "translateY(14px) scale(0.96)",
+          maxHeight: collapsed ? 64 : 0,
+          overflow: "visible",
+          pointerEvents: collapsed ? "auto" : "none",
+          transition: "opacity 320ms cubic-bezier(0.32, 0.72, 0, 1), transform 380ms cubic-bezier(0.32, 0.72, 0, 1), max-height 340ms cubic-bezier(0.32, 0.72, 0, 1)",
+        }}
+        aria-hidden={!collapsed}
       >
-        {tabs.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
+        <button
+          type="button"
+          onClick={() => setCollapsed(false)}
+          aria-label="Show navigation bar"
+          className="oto-glass press grid size-[52px] shrink-0 place-items-center rounded-full text-[var(--tint-text)]"
+        >
+          {activeTabObj.icon(true)}
+        </button>
+
+        {song ? (
+          <div className="oto-glass flex h-[52px] min-w-0 flex-1 items-center gap-2 rounded-full pl-2 pr-2.5">
             <button
-              key={tab.id}
               type="button"
-              onClick={() => onSelectTab(tab.id)}
-              className={`press flex h-[46px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors ${
-                active ? "bg-white/12 text-[var(--tint-text)]" : "text-white/75 hover:text-white"
-              }`}
+              onClick={onOpenFullscreen}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left"
             >
-              {tab.icon(active)}
-              <span className="text-[10px] font-semibold leading-none">{tab.label}</span>
+              {song.coverUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={song.coverUrl} alt="" className="size-9 shrink-0 rounded-[9px] object-cover" />
+              ) : (
+                <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-white/10 text-xs text-white/60">♪</span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-semibold leading-tight text-white">{song.title}</p>
+                <p className="truncate text-[11px] leading-tight text-white/65">{song.artist}</p>
+              </div>
             </button>
-          );
-        })}
-      </nav>
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              aria-label={playing ? "Pause" : "Play"}
+              className="press grid size-9 shrink-0 place-items-center rounded-full text-white"
+            >
+              {playing ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
+                  <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
+                </svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="7 4 20 12 7 20 7 4" />
+                </svg>
+              )}
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setCollapsed(false)}
+            className="oto-glass flex h-[52px] flex-1 items-center justify-center rounded-full text-[13px] font-semibold text-white/80"
+          >
+            Tap to show tabs
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            setCollapsed(false);
+            onSelectTab("search");
+          }}
+          aria-label="Search"
+          className="oto-glass press grid size-[52px] shrink-0 place-items-center rounded-full text-white/90"
+        >
+          {tabs[3].icon(activeTab === "search")}
+        </button>
+      </div>
+
+      {/* Expanded Full Stack (at top / scrolling up) */}
+      <div
+        className="flex flex-col gap-2"
+        style={{
+          opacity: collapsed ? 0 : 1,
+          transform: collapsed ? "translateY(22px) scale(0.95)" : "translateY(0) scale(1)",
+          maxHeight: collapsed ? 0 : 140,
+          overflow: "visible",
+          pointerEvents: collapsed ? "none" : "auto",
+          transition: "opacity 320ms cubic-bezier(0.32, 0.72, 0, 1), transform 380ms cubic-bezier(0.32, 0.72, 0, 1), max-height 360ms cubic-bezier(0.32, 0.72, 0, 1)",
+        }}
+        aria-hidden={collapsed}
+      >
+        {/* Floating Mini-Player Pill */}
+        {song && (
+          <div className="oto-glass pointer-events-auto flex h-[54px] items-center gap-2.5 rounded-full pl-2.5 pr-3">
+            <button
+              type="button"
+              onClick={onOpenFullscreen}
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+            >
+              {song.coverUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={song.coverUrl} alt="" className="size-9 shrink-0 rounded-[9px] object-cover" />
+              ) : (
+                <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-white/10 text-sm text-white/60">♪</span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-semibold leading-tight text-white">{song.title}</p>
+                <p className="truncate text-[11px] leading-tight text-white/65">{song.artist}</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              aria-label={playing ? "Pause" : "Play"}
+              className="press grid size-9 shrink-0 place-items-center rounded-full text-white hover:bg-white/10"
+            >
+              {playing ? (
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
+                  <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
+                </svg>
+              ) : (
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="7 4 20 12 7 20 7 4" />
+                </svg>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onNext}
+              aria-label="Next"
+              className="press grid size-9 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/10"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M13 5v14l9-7-9-7zM2 5v14l9-7-9-7z" />
+              </svg>
+            </button>
+          </div>
+        )}
+
+        {/* Floating Liquid Glass Bottom Tab Bar */}
+        <nav
+          aria-label="Mobile tabs"
+          className="oto-glass pointer-events-auto grid h-[58px] grid-cols-4 items-center rounded-full px-2"
+        >
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => onSelectTab(tab.id)}
+                className={`press flex h-[46px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors ${
+                  active ? "bg-white/14 text-[var(--tint-text)]" : "text-white/75 hover:text-white"
+                }`}
+              >
+                {tab.icon(active)}
+                <span className="text-[10px] font-semibold leading-none">{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
     </div>
   );
 }
