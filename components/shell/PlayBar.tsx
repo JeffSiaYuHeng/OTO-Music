@@ -261,13 +261,17 @@ export default function PlayBar({
    * without a DOM. Throttled to one update per 5s: the server only needs a
    * rough position, and this runs while audio plays.
    */
-  const lastReport = useRef({ at: 0, position: -1 });
+  const lastReport = useRef({ at: 0, position: -1, playing: false, id: "", volume: -1 });
   useEffect(() => {
     if (!song || !isPlayer) return;
     const now = Date.now();
+    const stateChanged =
+      lastReport.current.playing !== playing ||
+      lastReport.current.id !== song.id ||
+      Math.abs(lastReport.current.volume - volume) > 0.01;
     const moved = Math.abs(progress - lastReport.current.position) > 3;
-    if (now - lastReport.current.at < 5000 && !moved) return;
-    lastReport.current = { at: now, position: progress };
+    if (!stateChanged && !moved && now - lastReport.current.at < 5000) return;
+    lastReport.current = { at: now, position: progress, playing, id: song.id, volume };
 
     // The state endpoint is a write, so it needs the access key; the browser
     // already holds it from `?key=` (see lib/client.ts).
@@ -297,7 +301,7 @@ export default function PlayBar({
       /* reporting is best-effort; playback must not depend on it */
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [song?.id, playing, Math.round(progress / 5)]);
+  }, [song?.id, playing, volume, isPlayer, Math.round(progress / 5)]);
 
 
   // Publish the track to the OS so the lock screen and headset controls show it.
@@ -580,6 +584,7 @@ export default function PlayBar({
 
   function toggle() {
     if (!isActiveRef.current) {
+      setPlaying((p) => !p);
       sendControl("toggle");
       return;
     }
