@@ -161,7 +161,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
           <div>
             <h1 className="t-title-large font-bold tracking-tight text-label">Add Music</h1>
             <p className="t-footnote mt-1 max-w-md text-label-3">
-              Preview, download, or upload.
+              Search with 30s preview, paste a URL, or upload.
             </p>
           </div>
 
