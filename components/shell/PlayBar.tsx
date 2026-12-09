@@ -5,6 +5,7 @@ import type { Song } from "../types";
 import { fmtTime, getAccessKey } from "@/lib/client";
 import {
   registerHandlers,
+  primeMediaSession,
   setMetadata,
   setPlaybackState,
   setPositionState,
@@ -88,10 +89,10 @@ export default function PlayBar({
           window.dispatchEvent(new CustomEvent('oto:toggle'));
           break;
         case 'next':
-          step(1);
+          stepRef.current(1);
           break;
         case 'previous':
-          step(-1);
+          stepRef.current(-1);
           break;
         case 'seek':
           if (audio && typeof cmd.position === 'number') {
@@ -119,7 +120,6 @@ export default function PlayBar({
     return () => source.close();
     // step/refs are stable enough for this channel; re-subscribing on every
     // render would drop commands mid-flight.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /**
@@ -198,18 +198,67 @@ export default function PlayBar({
     setPositionState(progress, duration);
   }, [progress, duration]);
 
+  /**
+   * Track change.
+   *
+   * Two things matter on iOS:
+   *   - `play()` must not be called before the new source has loaded; on Safari
+   *     that rejects and the track silently never starts.
+   *   - the change must be a cross-fade, not a hard cut. A short fade out of the
+   *     old track while the new one fades in is what makes "next" feel like
+   *     Apple Music rather than a page reload.
+   */
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !song) return;
-    audio.src = song.src;
-    audio.volume = volume;
-    audio.currentTime = 0;
-    setProgress(0);
-    setDuration(song.duration || 0);
-    void audio
-      .play()
-      .then(() => setPlaying(true))
-      .catch(() => setPlaying(false));
+
+    let cancelled = false;
+    const targetVolume = volume;
+
+    // Fade out whatever is playing, then swap. Keep it short: a long fade makes
+    // rapid skipping feel sluggish.
+    const fadeOut = async () => {
+      const steps = 6;
+      const from = audio.volume;
+      for (let i = steps; i > 0 && !cancelled; i -= 1) {
+        audio.volume = targetVolume * (i / steps);
+        await new Promise((r) => setTimeout(r, 18));
+      }
+    };
+
+    const load = async () => {
+      await fadeOut();
+      if (cancelled) return;
+
+      audio.src = song.src;
+      audio.currentTime = 0;
+      setProgress(0);
+      setDuration(song.duration || 0);
+
+      // Start muted and fade in, so the first frame is never a loud pop.
+      audio.volume = 0;
+
+      try {
+        // `play()` resolves once playback has actually begun, which is the
+        // earliest safe point to fade in.
+        await audio.play();
+        if (cancelled) return;
+        setPlaying(true);
+        const steps = 8;
+        for (let i = 1; i <= steps && !cancelled; i += 1) {
+          audio.volume = targetVolume * (i / steps);
+          await new Promise((r) => setTimeout(r, 18));
+        }
+        if (!cancelled) audio.volume = targetVolume;
+      } catch {
+        if (!cancelled) setPlaying(false);
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [song?.id]);
 
@@ -259,16 +308,38 @@ export default function PlayBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, duration, currentIndex, queue.length, repeat, shuffle]);
 
-  // Wire the lock-screen and headset buttons to the same code paths the UI uses.
-  // Registered once per relevant state change, and cleaned up so React strict
-  // mode's double mount does not leave stale handlers.
+  /**
+   * Lock-screen and headset controls.
+   *
+   * Registered ONCE. Re-registering on every track change (the previous
+   * behaviour) briefly removes the handlers, and iOS takes that moment to drop
+   * its now-playing entry — which is why next/previous stopped working on the
+   * lock screen after the first track.
+   *
+   * Everything the handlers need is read through refs, so the callbacks stay
+   * stable while still seeing current state.
+   */
+  const stateRef = useRef({ song, queue, currentIndex, repeat, shuffle, duration, playing });
+  stateRef.current = { song, queue, currentIndex, repeat, shuffle, duration, playing };
+
+  const stepRef = useRef<(delta: number) => void>(() => {});
+  const toggleRef = useRef<() => void>(() => {});
+
+  // iOS decides at first-play time whether the page may show a Now Playing
+  // entry. Prime it on mount so the lock screen and Dynamic Island work from
+  // the very first track.
+  useEffect(() => {
+    primeMediaSession();
+  }, []);
+
   useEffect(() => {
     const cleanup = registerHandlers({
       play: () => {
         const audio = audioRef.current;
+        const { song: current, queue: q } = stateRef.current;
         if (!audio) return;
-        if (!song && queue.length > 0) {
-          onIndexChange(0);
+        if (!current && q.length > 0) {
+          onIndexChangeRef.current(0);
           return;
         }
         void audio.play().then(() => setPlaying(true)).catch(() => {});
@@ -277,8 +348,8 @@ export default function PlayBar({
         audioRef.current?.pause();
         setPlaying(false);
       },
-      previoustrack: () => step(-1),
-      nexttrack: () => step(1),
+      previoustrack: () => stepRef.current(-1),
+      nexttrack: () => stepRef.current(1),
       seekto: (seconds) => {
         const audio = audioRef.current;
         if (!audio) return;
@@ -294,7 +365,7 @@ export default function PlayBar({
       seekforward: (offset) => {
         const audio = audioRef.current;
         if (!audio) return;
-        audio.currentTime = Math.min(duration, audio.currentTime + offset);
+        audio.currentTime = Math.min(stateRef.current.duration, audio.currentTime + offset);
         setProgress(audio.currentTime);
       },
       stop: () => {
@@ -306,8 +377,7 @@ export default function PlayBar({
       },
     });
     return cleanup;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [song?.id, duration, currentIndex, queue.length, repeat, shuffle]);
+  }, []);
 
   function toggle() {
     if (!song) {
@@ -326,6 +396,9 @@ export default function PlayBar({
         .catch(() => setPlaying(false));
     }
   }
+
+  const onIndexChangeRef = useRef(onIndexChange);
+  onIndexChangeRef.current = onIndexChange;
 
   function step(delta: number) {
     if (queue.length === 0) return;
@@ -353,6 +426,10 @@ export default function PlayBar({
     onIndexChange((next + queue.length) % queue.length);
   }
 
+  // Keep the stable Media Session handlers pointed at the latest closures.
+  stepRef.current = step;
+  toggleRef.current = toggle;
+
   function seekTo(clientX: number, el: HTMLElement) {
     const audio = audioRef.current;
     if (!audio || !duration) return;
@@ -371,6 +448,12 @@ export default function PlayBar({
     >
       <audio
         ref={audioRef}
+        // iOS will not begin playback promptly without preloading, and it drops
+        // a track that is swapped in without a loaded buffer.
+        preload="auto"
+        // Keeps playback going when the phone locks, and lets the OS treat this
+        // element as a music stream rather than inline media.
+        playsInline
         onTimeUpdate={(e) => {
           if (!scrubbing) setProgress(e.currentTarget.currentTime);
         }}

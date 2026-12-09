@@ -84,7 +84,14 @@ export function setMetadata(input: MediaMetadataInput): void {
 
 export function setPlaybackState(state: 'none' | 'paused' | 'playing'): void {
   const ms = session();
-  if (ms) ms.playbackState = state;
+  if (!ms) return;
+  /**
+   * iOS only keeps the Now Playing card (and therefore the Dynamic Island /
+   * lock-screen entry) visible while playbackState is "playing". Reporting
+   * "paused" the moment audio ends removes the card entirely, so a pause is
+   * left as "paused" deliberately — that is what Apple Music shows too.
+   */
+  ms.playbackState = state;
 }
 
 /**
@@ -191,4 +198,36 @@ export function clearMediaSession(): void {
       /* ignore */
     }
   }
+}
+
+
+/**
+ * Prepare the media session before the first play.
+ *
+ * iOS decides whether a page may show a Now Playing entry at the moment audio
+ * starts. Registering handlers only *after* play() resolves is too late on some
+ * versions — the entry never appears, and next/previous on the lock screen do
+ * nothing. Calling this on mount, with handlers already in place and dummy
+ * metadata set, makes the session eligible from the first tap.
+ */
+export function primeMediaSession(input?: MediaMetadataInput): void {
+  const ms = session();
+  if (!ms) return;
+
+  // A placeholder keeps the entry alive between tracks instead of blinking out
+  // while the next source loads.
+  if (input) {
+    setMetadata(input);
+  } else if (!ms.metadata) {
+    const Ctor = (globalThis as { MediaMetadata?: new (init: unknown) => unknown }).MediaMetadata;
+    if (Ctor) {
+      try {
+        ms.metadata = new Ctor({ title: 'OTO Music', artist: '', album: '', artwork: [] });
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  // "paused" rather than "none": iOS hides the card on "none".
+  ms.playbackState = 'paused';
 }
