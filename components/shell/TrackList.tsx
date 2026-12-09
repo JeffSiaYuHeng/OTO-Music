@@ -138,7 +138,7 @@ export default function TrackList({
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search"
                 aria-label="Search tracks"
-                className="t-subheadline h-9 w-full rounded-full border border-[var(--sep-glass)] bg-surface pl-8 pr-3.5 outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
+                className="t-subheadline h-9 w-full rounded-[11px] border border-white/[0.07] bg-white/[0.08] pl-8 pr-3.5 text-label outline-none transition-colors placeholder:text-label-3 focus:border-white/25 focus:bg-white/[0.11]"
               />
             </div>
             <div className="relative shrink-0">
@@ -146,7 +146,7 @@ export default function TrackList({
                 value={sort}
                 onChange={(e) => setSort(e.target.value as SortKey)}
                 aria-label="Sort tracks"
-                className="t-subheadline h-9 appearance-none rounded-full border border-[var(--sep-glass)] bg-surface pl-3.5 pr-8 font-medium text-label outline-none focus:border-[var(--tint)]"
+                className="t-subheadline h-9 appearance-none rounded-[11px] border border-white/[0.07] bg-white/[0.08] pl-3 pr-7 font-medium text-label outline-none transition-colors hover:bg-white/[0.12] focus:border-white/25"
               >
                 <option value="default">Default</option>
                 <option value="title">Title</option>
