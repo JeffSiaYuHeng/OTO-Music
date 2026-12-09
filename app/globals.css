@@ -246,3 +246,9 @@
   from { opacity: 0.4; transform: scale(0.94); }
   to   { opacity: 1; transform: scale(1); }
 }
+
+html, body {
+  max-width: 100%;
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+}

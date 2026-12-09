@@ -259,7 +259,7 @@ export default function TrackList({
             <span className="w-6 shrink-0" />
           </div>
 
-          <div ref={scrollRef} className="no-scrollbar md:scrollbar-thin flex-1 overflow-y-auto">
+          <div ref={scrollRef} className="no-scrollbar md:scrollbar-thin flex-1 overflow-y-auto overflow-x-hidden">
             <ul role="list" className="cascade pb-36 md:pb-28">
               {visible.map((song, index) => {
                 const active = song.id === currentId;

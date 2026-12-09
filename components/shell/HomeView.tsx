@@ -41,7 +41,7 @@ function Shelf({
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   return (
-    <div className="mt-8 first:mt-6">
+    <div className="mt-8 w-full min-w-0 first:mt-6">
       {/* The visual height is the 22px heading, well under the 44pt touch
           minimum; hit-44 expands the tappable area without moving anything. */}
       {onSeeAll ? (
@@ -56,10 +56,10 @@ function Shelf({
       ) : (
         <h2 className="t-headline mb-3.5 text-label">{title}</h2>
       )}
-      <div className="group/shelf relative">
+      <div className="group/shelf relative w-full min-w-0 overflow-hidden">
         <div
           ref={ref}
-          className="cascade no-scrollbar flex gap-4 overflow-x-auto pb-2"
+          className="cascade no-scrollbar flex w-full gap-4 overflow-x-auto overscroll-x-contain pb-2"
           style={{ scrollSnapType: "x proximity" }}
         >
           {children}
@@ -129,7 +129,7 @@ export default function HomeView({
   return (
     <section className="view-enter flex min-w-0 flex-1 flex-col overflow-hidden" aria-label="Home">
       <div
-        className="no-scrollbar md:scrollbar-thin flex-1 overflow-y-auto px-4 pb-36 md:px-9 md:pb-28"
+        className="no-scrollbar md:scrollbar-thin flex-1 overflow-y-auto overflow-x-hidden px-4 pb-36 md:px-9 md:pb-28"
         style={{ paddingTop: "max(var(--space-6), env(safe-area-inset-top))" }}
       >
         <div className="flex items-end justify-between gap-4">
