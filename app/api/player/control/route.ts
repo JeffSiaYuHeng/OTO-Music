@@ -1,5 +1,6 @@
 import { withAuth, jsonOk, jsonError } from '@/src/core/api';
 import { issue, getNowPlaying, clientCount } from '@/src/player/state';
+import { getActiveDeviceId, isActivePlayer, touchDevice } from '@/src/player/devices';
 import type { Command } from '@/src/player/state';
 
 export const dynamic = 'force-dynamic';
@@ -8,19 +9,19 @@ export const runtime = 'nodejs';
 /**
  * Issue a transport command.
  *
- * POST { action: 'play'|'pause'|'toggle'|'next'|'previous'|'seek'|'volume'|'stop', ... }
+ * POST { action, id?, position?, volume?, deviceId? }
  *
- * The command is broadcast on the SSE channel; this endpoint returns as soon as
- * it is queued, because the client applies it asynchronously. `clients` in the
- * response tells the caller whether anything was listening — a command issued
- * with zero clients will still replay when one connects.
+ * A remote device (one that is not the active player) can issue every command;
+ * only the active device applies them to its audio element. That is what makes
+ * the two-device case behave like Spotify Connect instead of two players racing.
  */
 export const POST = withAuth(async ({ req }) => {
   const body = (await req.json().catch(() => null)) as
-    | { action?: string; id?: string; position?: number; volume?: number }
+    | { action?: string; id?: string; position?: number; volume?: number; deviceId?: string }
     | null;
 
   if (!body?.action) return jsonError('action is required', 400);
+  if (body.deviceId) touchDevice(body.deviceId);
 
   let command: Command;
   switch (body.action) {
@@ -62,6 +63,8 @@ export const POST = withAuth(async ({ req }) => {
   return jsonOk({
     issued: envelope,
     clients: clientCount(),
+    activeId: getActiveDeviceId(),
+    fromActiveDevice: body.deviceId ? isActivePlayer(body.deviceId) : null,
     nowPlaying: getNowPlaying(),
   });
 });

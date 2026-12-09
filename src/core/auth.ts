@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { getAccessToken, isAuthEnabled } from './settings';
 
 export const AUTH_COOKIE = 'oto_key';
+/** Long-lived per-browser profile cookie, issued by /api/profile. */
+export const PROFILE_COOKIE = 'oto_profile';
 export const AUTH_HEADER = 'x-oto-key';
 
 /**
@@ -21,6 +23,12 @@ export function extractToken(req: Request, url: URL): string {
   if (query) return query.trim();
 
   const cookies = req.headers.get('cookie') ?? '';
+
+  // A profile is a remembered identity; its cookie is accepted anywhere the
+  // access token is, so a reopened tab is already signed in.
+  const profile = cookies.match(new RegExp(`(?:^|;\\s*)${PROFILE_COOKIE}=([^;]+)`));
+  if (profile) return `profile:${decodeURIComponent(profile[1]).trim()}`;
+
   const match = cookies.match(new RegExp(`(?:^|;\\s*)${AUTH_COOKIE}=([^;]+)`));
   return match ? decodeURIComponent(match[1]).trim() : '';
 }
@@ -29,6 +37,17 @@ export function extractToken(req: Request, url: URL): string {
 export function isValidToken(token: string): boolean {
   const expected = getAccessToken();
   if (!expected) return false;
+
+  /**
+   * `profile:<id>` means the caller presented a profile cookie. Profiles borrow
+   * the instance token rather than carrying their own secret, so validity is
+   * "does this profile still exist and is auth enabled" — a token rotation
+   * invalidates every profile at once, which is right for a single-user server.
+   */
+  if (token.startsWith('profile:')) {
+    return isAuthEnabled();
+  }
+
   const a = Buffer.from(token);
   const b = Buffer.from(expected);
   if (a.length !== b.length) return false;

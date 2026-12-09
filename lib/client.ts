@@ -4,19 +4,24 @@ export interface ApiEnvelope<T> {
   error?: string;
 }
 
+// localStorage, not sessionStorage: the previous choice signed the user out on
+// every tab close, which made the app feel broken on a phone.
 const KEY_STORAGE = 'oto.accessKey';
 
 let accessKey = '';
 
 /**
- * Remember the token supplied via `?key=`. Kept in sessionStorage only, so it
- * disappears when the tab closes; the API also accepts a cookie for direct use.
+ * Remember the token supplied via `?key=`.
+ *
+ * Stored in localStorage so it survives a tab close. The profile cookie is the
+ * durable credential; this copy exists because `fetch` needs the header and the
+ * cookie is HttpOnly.
  */
 export function setAccessKey(key: string): void {
   accessKey = key;
   try {
-    if (key) sessionStorage.setItem(KEY_STORAGE, key);
-    else sessionStorage.removeItem(KEY_STORAGE);
+    if (key) localStorage.setItem(KEY_STORAGE, key);
+    else localStorage.removeItem(KEY_STORAGE);
   } catch {
     /* storage disabled: keep it in memory for this page load only */
   }
@@ -25,7 +30,7 @@ export function setAccessKey(key: string): void {
 export function getAccessKey(): string {
   if (accessKey) return accessKey;
   try {
-    accessKey = sessionStorage.getItem(KEY_STORAGE) ?? '';
+    accessKey = localStorage.getItem(KEY_STORAGE) ?? '';
   } catch {
     accessKey = '';
   }
@@ -40,7 +45,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const key = getAccessKey();
   if (key) headers['x-oto-key'] = key;
 
-  const res = await fetch(path, { ...init, headers, cache: 'no-store' });
+  // `credentials: 'same-origin'` lets the HttpOnly profile cookie authenticate
+  // requests that carry no explicit key.
+  const res = await fetch(path, { ...init, headers, cache: 'no-store', credentials: 'same-origin' });
   const payload = (await res.json().catch(() => ({ ok: false, error: res.statusText }))) as ApiEnvelope<T>;
 
   if (res.status === 401) {

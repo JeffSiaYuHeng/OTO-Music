@@ -1,0 +1,116 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { getDeviceId, getDeviceName, getDevicePlatform } from './device';
+import { getAccessKey } from './client';
+
+export interface DeviceInfo {
+  id: string;
+  name: string;
+  platform: string;
+  lastSeen: number;
+  online: boolean;
+}
+
+/**
+ * Register this device and track whether it is the active player.
+ *
+ * The active player is the only one that produces audio; every other connected
+ * device acts as a remote. This is what stops two open tabs from playing the
+ * same track at once.
+ */
+export function useActiveDevice() {
+  const [devices, setDevices] = useState<DeviceInfo[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+
+  const deviceId = typeof window === 'undefined' ? 'server' : getDeviceId();
+
+  /**
+   * The device endpoints are writes, so they need the access key the browser
+   * already holds from `?key=`. Without it every call 401s and the registry
+   * stays empty, which silently disables the whole Connect model.
+   */
+  const authed = useCallback((body?: unknown): RequestInit => {
+    const key = getAccessKey();
+    return {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        ...(key ? { 'x-oto-key': key } : {}),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      cache: 'no-store',
+      credentials: 'same-origin',
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    };
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch('/api/player/devices', authed());
+      const payload = await res.json();
+      const data = payload?.data;
+      if (data) {
+        setDevices(data.devices ?? []);
+        setActiveId(data.activeId ?? null);
+      }
+    } catch {
+      /* offline; keep the last known state */
+    }
+  }, [authed]);
+
+  // Register once, then heartbeat so the device is not pruned while idle.
+  useEffect(() => {
+    let cancelled = false;
+    const register = async () => {
+      try {
+        await fetch(
+          '/api/player/devices',
+          authed({
+            id: deviceId,
+            name: getDeviceName(),
+            platform: getDevicePlatform(),
+          }),
+        );
+        if (!cancelled) setReady(true);
+        await refresh();
+      } catch {
+        /* ignore */
+      }
+    };
+    void register();
+
+    const timer = setInterval(() => void register(), 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      // Tell the server this device is going away, so control can move on.
+      void fetch(
+        '/api/player/devices',
+        { ...authed({ id: deviceId, action: 'leave' }), keepalive: true },
+      ).catch(() => {});
+    };
+  }, [deviceId, refresh, authed]);
+
+  const transferTo = useCallback(
+    async (id: string) => {
+      try {
+        await fetch('/api/player/devices', authed({ id, action: 'transfer' }));
+        await refresh();
+      } catch {
+        /* ignore */
+      }
+    },
+    [refresh, authed],
+  );
+
+  return {
+    deviceId,
+    devices,
+    activeId,
+    /** No active device yet means this one may play. */
+    isPlayer: !ready || activeId === null || activeId === deviceId,
+    transferTo,
+    refresh,
+  };
+}

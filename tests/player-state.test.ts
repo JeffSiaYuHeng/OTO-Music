@@ -11,6 +11,15 @@ import {
   clientCount,
   reset,
 } from '../src/player/state';
+import {
+  upsertDevice,
+  removeDevice,
+  getActiveDeviceId,
+  isActivePlayer,
+  setActiveDevice,
+  listDevices,
+  resetDevices,
+} from '../src/player/devices';
 
 test('a command reaches every subscriber', () => {
   reset();
@@ -101,4 +110,42 @@ test('patching with nothing playing is a no-op, not a crash', () => {
   reset();
   assert.equal(patchNowPlaying({ playing: true }), null);
   reset();
+});
+
+test('the first device becomes the player; later ones are remotes', () => {
+  resetDevices();
+
+  upsertDevice({ id: 'laptop', name: 'MacBook', platform: 'macos' });
+  assert.equal(getActiveDeviceId(), 'laptop');
+  assert.equal(isActivePlayer('laptop'), true);
+
+  upsertDevice({ id: 'phone', name: 'iPhone', platform: 'ios' });
+  assert.equal(isActivePlayer('phone'), false, 'second device must not play');
+  assert.equal(listDevices()[0].id, 'laptop', 'active device sorts first');
+
+  resetDevices();
+});
+
+test('transferring playback moves the audio to another device', () => {
+  resetDevices();
+
+  upsertDevice({ id: 'laptop', name: 'MacBook', platform: 'macos' });
+  upsertDevice({ id: 'phone', name: 'iPhone', platform: 'ios' });
+
+  setActiveDevice('phone');
+  assert.equal(isActivePlayer('phone'), true);
+  assert.equal(isActivePlayer('laptop'), false);
+
+  resetDevices();
+});
+
+test('removing the active device hands control to a live one', () => {
+  resetDevices();
+
+  upsertDevice({ id: 'a', name: 'A', platform: 'web' });
+  upsertDevice({ id: 'b', name: 'B', platform: 'web' });
+  removeDevice('a');
+  assert.equal(getActiveDeviceId(), 'b', 'playback must not be orphaned');
+
+  resetDevices();
 });

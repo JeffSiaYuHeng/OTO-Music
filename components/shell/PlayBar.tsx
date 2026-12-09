@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Song } from "../types";
 import { fmtTime, getAccessKey } from "@/lib/client";
+import { useActiveDevice } from "@/lib/use-active-device";
+import DevicePicker from "./DevicePicker";
 import {
   registerHandlers,
   primeMediaSession,
@@ -48,6 +50,13 @@ export default function PlayBar({
   const [scrubHover, setScrubHover] = useState(false);
   const scrubActive = scrubbing || scrubHover;
 
+  /**
+   * Only the active device produces audio. A second tab (or a phone acting as a
+   * remote) shows the same transport but stays silent and forwards commands —
+   * the Spotify Connect model.
+   */
+  const { isPlayer, devices, activeId, deviceId, transferTo } = useActiveDevice();
+
   const song = currentIndex >= 0 ? queue[currentIndex] : undefined;
 
   /**
@@ -74,6 +83,9 @@ export default function PlayBar({
 
       switch (cmd.type) {
         case 'play':
+          // Remotes forward, the player applies. `isPlayer` is read from the
+          // closure created on mount, so use a ref-like escape via the event.
+          if (!isActiveRef.current) break;
           if (cmd.id) {
             // Playing a specific track is the parent's job: it owns the queue.
             window.dispatchEvent(new CustomEvent('oto:play-id', { detail: cmd.id }));
@@ -86,6 +98,7 @@ export default function PlayBar({
           setPlaying(false);
           break;
         case 'toggle':
+          if (!isActiveRef.current) break;
           window.dispatchEvent(new CustomEvent('oto:toggle'));
           break;
         case 'next':
@@ -95,6 +108,7 @@ export default function PlayBar({
           stepRef.current(-1);
           break;
         case 'seek':
+          if (!isActiveRef.current) break;
           if (audio && typeof cmd.position === 'number') {
             audio.currentTime = cmd.position;
             setProgress(cmd.position);
@@ -227,6 +241,12 @@ export default function PlayBar({
     };
 
     const load = async () => {
+      // A remote device never touches the audio element; it just reflects state.
+      if (!isPlayer) {
+        setProgress(0);
+        setDuration(song.duration || 0);
+        return;
+      }
       await fadeOut();
       if (cancelled) return;
 
@@ -260,7 +280,7 @@ export default function PlayBar({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [song?.id]);
+  }, [song?.id, isPlayer]);
 
   useEffect(() => {
     onTimeUpdate?.(progress, duration, playing, volume);
@@ -319,6 +339,9 @@ export default function PlayBar({
    * Everything the handlers need is read through refs, so the callbacks stay
    * stable while still seeing current state.
    */
+  const isActiveRef = useRef(isPlayer);
+  isActiveRef.current = isPlayer;
+
   const stateRef = useRef({ song, queue, currentIndex, repeat, shuffle, duration, playing });
   stateRef.current = { song, queue, currentIndex, repeat, shuffle, duration, playing };
 
@@ -538,6 +561,17 @@ export default function PlayBar({
               <path d="M21 13v2a4 4 0 0 1-4 4H3" />
             </svg>
           </button>
+
+          {/* Which device is producing sound. Hidden until a second device
+              connects, so a single-device user never sees it. */}
+          {devices.length > 1 && (
+            <DevicePicker
+              devices={devices}
+              activeId={activeId}
+              deviceId={deviceId}
+              onTransfer={(id) => void transferTo(id)}
+            />
+          )}
         </div>
 
         {song ? (

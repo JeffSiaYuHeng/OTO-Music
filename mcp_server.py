@@ -189,6 +189,17 @@ TOOLS = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "oto_devices",
+        "description": "List connected OTO Music devices and which one is producing audio. Pass transfer_to to move playback to another device.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "transfer_to": {"type": "string", "description": "Device id to become the player"},
+            },
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -322,6 +333,12 @@ def handle_tool(name, args):
             if args.get(key) is not None:
                 body[key] = args[key]
         return api_call("/api/player/control", method="POST", body=body)
+
+    if name == "oto_devices":
+        target = args.get("transfer_to")
+        if target:
+            return api_call("/api/player/devices", method="POST", body={"id": target, "action": "transfer"})
+        return api_call("/api/player/devices")
 
     return True, f"Unknown tool: {name}"
 
