@@ -1,11 +1,17 @@
 import { itunesProvider } from './itunes';
 import { deezerProvider } from './deezer';
 import { musicbrainzProvider } from './musicbrainz';
+import { neteaseProvider } from './netease';
 import { normalizeForMatch } from '../core/text';
 import { TtlCache, cacheKey } from './cache';
 import type { MetadataCandidate, MetadataProvider, ProviderResult } from './types';
 
-export const PROVIDERS: MetadataProvider[] = [itunesProvider, deezerProvider, musicbrainzProvider];
+export const PROVIDERS: MetadataProvider[] = [
+  itunesProvider,
+  deezerProvider,
+  musicbrainzProvider,
+  neteaseProvider,
+];
 
 /** Provider answers are stable for a day; a library enrich sweep reuses them. */
 const lookupCache = new TtlCache<MetadataCandidate[]>(24 * 60 * 60 * 1000, 400);
@@ -147,14 +153,33 @@ export async function resolveMetadata(
     winner,
   };
 
+  /**
+   * Gap filling walks the candidates in score order and takes the first value
+   * for each empty field. The winner is not always the richest source: Deezer
+   * usually scores highest but reports no year, so a lower-confidence iTunes
+   * result with a real release year must still be used.
+   *
+   * Identity (title/artist) is handled separately below and still comes only
+   * from the winner, because a weak match's identity is not trustworthy.
+   */
   for (const c of candidates) {
     if (!merged.album && c.album) merged.album = c.album;
     if (!merged.coverUrl && c.coverUrl) merged.coverUrl = c.coverUrl;
-    if (!merged.year && c.year) merged.year = c.year;
     if (!merged.trackNumber && c.trackNumber) merged.trackNumber = c.trackNumber;
     if (!merged.totalTracks && c.totalTracks) merged.totalTracks = c.totalTracks;
     if (!merged.genre && c.genre) merged.genre = c.genre;
   }
+
+  /**
+   * Year is special: streaming services report the year of *the release the
+   * track appears on*, so a 1971 single reissued on a 2014 compilation comes
+   * back as 2014. The original release is the earliest plausible year any
+   * provider offers, which is the value a listener expects.
+   */
+  const years = candidates
+    .map((c) => c.year)
+    .filter((y): y is number => typeof y === 'number' && y >= 1900 && y <= new Date().getFullYear() + 1);
+  if (years.length > 0) merged.year = Math.min(...years);
 
   if (winner) {
     merged.title = winner.title || merged.title;

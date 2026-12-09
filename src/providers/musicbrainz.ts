@@ -10,12 +10,24 @@ interface MBRelease {
   'media'?: Array<{ 'track-count'?: number; position?: number }>;
 }
 
+interface MBGenre {
+  name?: string;
+  count?: number;
+}
+
 interface MBRecording {
   title?: string;
   score?: number;
   length?: number;
-  'artist-credit'?: Array<{ name?: string }>;
+  'artist-credit'?: Array<{ name?: string; artist?: { id?: string } }>;
   releases?: MBRelease[];
+  genres?: MBGenre[];
+  tags?: MBGenre[];
+}
+
+interface MBArtist {
+  genres?: MBGenre[];
+  tags?: MBGenre[];
 }
 
 interface MBResponse {
@@ -45,6 +57,30 @@ async function coverFromArchive(releaseId: string | undefined): Promise<string> 
   return front.thumbnails?.['large'] ?? front.thumbnails?.['500'] ?? front.image ?? '';
 }
 
+/**
+ * Genres for a track, in order of preference:
+ *   1. the recording's own genres/tags
+ *   2. the artist's genres — far better populated, especially for CJK acts
+ *      (陳奕迅 reports cantopop/mandopop even when the recording has nothing)
+ *
+ * MusicBrainz tags are free-form, so the most-used one is taken rather than the
+ * alphabetically first.
+ */
+async function resolveGenre(recording: MBRecording, artistId: string | undefined): Promise<string | undefined> {
+  const topOf = (list?: MBGenre[]): string | undefined => {
+    if (!list?.length) return undefined;
+    const ranked = [...list].sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
+    return ranked[0]?.name || undefined;
+  };
+
+  const own = topOf(recording.genres) ?? topOf(recording.tags);
+  if (own) return own;
+
+  if (!artistId) return undefined;
+  const artist = await fetchJson<MBArtist>(`https://musicbrainz.org/ws/2/artist/${artistId}?fmt=json&inc=genres+tags`, 8_000);
+  return topOf(artist?.genres) ?? topOf(artist?.tags);
+}
+
 function pickRelease(releases: MBRelease[] | undefined): MBRelease | undefined {
   if (!releases?.length) return undefined;
   // Prefer an actual album over a single/compilation: that is where track
@@ -62,14 +98,17 @@ export const musicbrainzProvider: MetadataProvider = {
     if (artist) parts.push(`artist:"${artist}"`);
     const url = `https://musicbrainz.org/ws/2/recording?query=${encodeURIComponent(
       parts.join(' AND '),
-    )}&fmt=json&limit=5`;
+    )}&fmt=json&limit=5&inc=genres+tags`;
 
     const data = await fetchJson<MBResponse>(url, 10_000);
     const first = data?.recordings?.[0];
     if (!first || (first.score ?? 0) < 70) return null;
 
     const release = pickRelease(first.releases);
-    const cover = await coverFromArchive(release?.id);
+    const [cover, genre] = await Promise.all([
+      coverFromArchive(release?.id),
+      resolveGenre(first, first['artist-credit']?.[0]?.artist?.id),
+    ]);
 
     return {
       title: first.title ?? title,
@@ -80,6 +119,7 @@ export const musicbrainzProvider: MetadataProvider = {
       duration: first.length ? Math.round(first.length / 1000) : undefined,
       trackNumber: release?.media?.[0]?.position ?? undefined,
       totalTracks: release?.media?.[0]?.['track-count'] ?? undefined,
+      genre,
     };
   },
 };

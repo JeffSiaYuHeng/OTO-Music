@@ -17,7 +17,7 @@ export interface MetadataProvider {
 }
 
 export interface MetadataCandidate {
-  provider: 'itunes' | 'deezer' | 'musicbrainz' | 'ytmusic';
+  provider: 'itunes' | 'deezer' | 'musicbrainz' | 'netease' | 'ytmusic';
   title: string;
   artist: string;
   album: string;

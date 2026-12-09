@@ -1,33 +1,20 @@
 [Unit]
 Description=OTO Music node
-Documentation=https://github.com/JeffSiaYuHeng/OTO-Music
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
+User=jsyh
 WorkingDirectory=/home/jsyh/OTO-Music
-
-# node/npm live under mise; the absolute path must be used because systemd
-# does not read interactive shell profiles.
 Environment=NODE_ENV=production
 Environment=PORT=3400
 Environment=HOSTNAME=0.0.0.0
-Environment=PATH=/home/jsyh/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
-
-ExecStart=/home/jsyh/.local/share/mise/shims/npm run start
+ExecStart=/usr/bin/npm run start
 Restart=on-failure
 RestartSec=5
-
-# Hardening
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=full
-ProtectHome=read-only
-ReadWritePaths=/home/jsyh/OTO-Music/data /home/jsyh/OTO-Music/.cache /home/jsyh/OTO-Music/.settings.json
-
-StandardOutput=journal
-StandardError=journal
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

@@ -18,8 +18,6 @@ interface TrackListProps {
   onDelete: (song: Song) => void;
   onEnrich: (song: Song) => void;
   onClearPlaylist: () => void;
-  playlistNames?: string[];
-  onAddToPlaylist?: (playlistName: string, song: Song) => void;
 }
 
 /**
@@ -38,28 +36,11 @@ export default function TrackList({
   onDelete,
   onEnrich,
   onClearPlaylist,
-  playlistNames = [],
-  onAddToPlaylist,
 }: TrackListProps) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('default');
   const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [sortOpen, setSortOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!sortOpen) return;
-    const onDown = () => setSortOpen(false);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSortOpen(false);
-    };
-    window.addEventListener('pointerdown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [sortOpen]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -89,11 +70,11 @@ export default function TrackList({
         rows.sort((a, b) => b.duration - a.duration);
         break;
       default:
-        // "Default" is the order the server sent: an imported playlist order
-        // when one is saved, otherwise the catalog order. Sorting here would
-        // silently discard that, so only the explicitly time-based view sorts.
         if (view === 'recent') rows.sort((a, b) => b.addedAt - a.addedAt);
-        break;
+        else if (view === 'albums')
+          rows.sort((a, b) => a.album.localeCompare(b.album) || (a.trackNumber ?? 0) - (b.trackNumber ?? 0));
+        else if (view === 'artists') rows.sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
+        else rows.sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
     }
     return rows;
   }, [songs, query, sort, view]);
@@ -106,20 +87,23 @@ export default function TrackList({
     return () => window.removeEventListener('click', close);
   }, [menuFor]);
 
-  const heading = playlist ?? {
+  // LibraryView covers every route the app can show, so the map must too —
+  // a missing key made `heading` undefined on Home and Download.
+  const HEADINGS: Record<LibraryView, string> = {
     home: 'Home',
     library: 'Library',
-    download: 'Add Music',
     recent: 'Recently Added',
     artists: 'Artists',
     albums: 'Albums',
     songs: 'Songs',
-  }[view];
+    download: 'Add & Download',
+  };
+  const heading = playlist ?? HEADINGS[view];
 
   return (
     <section className="flex min-w-0 flex-1 flex-col overflow-hidden" aria-label="Tracks">
-      <header className="shrink-0 border-b border-[var(--sep)] px-4 pb-3 md:px-6" style={{ paddingTop: 'max(var(--space-4), env(safe-area-inset-top))' }}>
-        <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+      <header className="shrink-0 border-b border-[var(--sep)] px-6 pb-3" style={{ paddingTop: 'max(var(--space-4), env(safe-area-inset-top))' }}>
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="t-title-1 truncate font-bold">{heading}</h1>
             <p className="t-caption tabular mt-0.5 text-label-3">
@@ -135,106 +119,27 @@ export default function TrackList({
             </p>
           </div>
 
-          <div className="flex w-full items-center gap-2.5 md:w-auto">
-            <div className="relative min-w-0 flex-1 md:w-56 md:flex-none">
-              <svg
-                className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-label-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-              >
-                <circle cx="11" cy="11" r="7" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search"
-                aria-label="Search tracks"
-                className="t-subheadline h-9 w-full rounded-[11px] border border-white/[0.07] bg-white/[0.08] pl-8 pr-3.5 text-label outline-none transition-colors placeholder:text-label-3 focus:border-white/25 focus:bg-white/[0.11]"
-              />
-            </div>
-            <div className="relative shrink-0" onPointerDown={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                onClick={() => setSortOpen((v) => !v)}
-                aria-haspopup="listbox"
-                aria-expanded={sortOpen}
-                aria-label="Sort tracks"
-                className="t-subheadline press flex h-9 items-center gap-1.5 rounded-[11px] border border-white/[0.07] bg-white/[0.08] px-3 font-medium text-label outline-none transition-colors hover:bg-white/[0.12] focus-visible:border-white/25"
-              >
-                <span>
-                  {{
-                    default: 'Default',
-                    title: 'Title',
-                    artist: 'Artist',
-                    album: 'Album',
-                    year: 'Year',
-                    duration: 'Time',
-                  }[sort]}
-                </span>
-                <svg
-                  className={`size-3.5 text-label-3 transition-transform duration-200 ${sortOpen ? 'rotate-180' : ''}`}
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
-              </button>
-
-              {sortOpen && (
-                <div
-                  role="listbox"
-                  aria-label="Sort order"
-                  className="oto-glass absolute right-0 top-[calc(100%+6px)] z-30 w-40 overflow-hidden rounded-[16px] p-1 text-white"
-                  style={{
-                    transformOrigin: 'top right',
-                    animation: 'oto-menu-in 220ms cubic-bezier(0.32, 0.72, 0, 1) both',
-                  }}
-                >
-                  {(
-                    [
-                      ['default', 'Default'],
-                      ['title', 'Title'],
-                      ['artist', 'Artist'],
-                      ['album', 'Album'],
-                      ['year', 'Year'],
-                      ['duration', 'Time'],
-                    ] as const
-                  ).map(([val, label]) => {
-                    const selected = sort === val;
-                    return (
-                      <button
-                        key={val}
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        onClick={() => {
-                          setSort(val);
-                          setSortOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-[11px] px-3 py-2 text-left text-[13px] transition-colors ${
-                          selected ? 'bg-white/14 font-semibold text-white' : 'text-white/80 hover:bg-white/10 hover:text-white'
-                        }`}
-                      >
-                        <span>{label}</span>
-                        {selected && (
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                            <polyline points="20 6 9 17 4 12" />
-                          </svg>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+          <div className="flex items-center gap-2">
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search"
+              aria-label="Search tracks"
+              className="t-subheadline w-40 rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-2.5 py-1.5 outline-none placeholder:text-label-3 focus:border-[var(--tint)] sm:w-56"
+            />
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as SortKey)}
+              aria-label="Sort tracks"
+              className="t-subheadline rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-2 py-1.5 outline-none focus:border-[var(--tint)]"
+            >
+              <option value="default">Default</option>
+              <option value="title">Title</option>
+              <option value="artist">Artist</option>
+              <option value="album">Album</option>
+              <option value="year">Year</option>
+              <option value="duration">Time</option>
+            </select>
           </div>
         </div>
       </header>
@@ -249,23 +154,23 @@ export default function TrackList({
         </div>
       ) : (
         <>
-          <div className="t-caption-2 hidden shrink-0 items-center gap-3 border-b border-[var(--sep)] px-6 py-1.5 uppercase tracking-[var(--tracking-caption)] text-label-3 md:flex">
+          <div className="t-caption-2 flex shrink-0 items-center gap-3 border-b border-[var(--sep)] px-6 py-1.5 uppercase tracking-[var(--tracking-caption)] text-label-3">
             <span className="w-6 shrink-0 text-right">#</span>
             <span className="w-10 shrink-0" />
             <span className="min-w-0 flex-1">Song</span>
-            <span className="hidden w-52 shrink-0 truncate lg:block">Album</span>
+            <span className="hidden w-40 shrink-0 truncate lg:block">Album</span>
             <span className="w-12 shrink-0 text-right">Time</span>
             <span className="w-6 shrink-0" />
           </div>
 
-          <div ref={scrollRef} className="no-scrollbar md:scrollbar-thin flex-1 overflow-y-auto">
-            <ul role="list" className="cascade pb-36 md:pb-28">
+          <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin">
+            <ul role="list" className="pb-4">
               {visible.map((song, index) => {
                 const active = song.id === currentId;
                 return (
-                  <li key={song.id} style={{ ["--i" as string]: Math.min(index, 12) }} className="group relative">
+                  <li key={song.id} className="group relative">
                     <div
-                      className={`flex items-center gap-3 border-b border-white/[0.06] px-4 py-2 transition-colors duration-[var(--dur-fast)] md:border-0 md:px-6 md:py-[6px] ${
+                      className={`flex items-center gap-3 px-6 py-[6px] transition-colors duration-[var(--dur-fast)] ${
                         active ? 'bg-[color-mix(in_srgb,var(--tint)_16%,transparent)]' : 'hover:bg-label-4'
                       }`}
                     >
@@ -274,7 +179,7 @@ export default function TrackList({
                         target, so hover-only affordances never become the only way
                         to start a track (keyboard and touch have no hover).
                       */}
-                      <span aria-hidden className="t-caption tabular hidden w-6 shrink-0 text-right text-label-3 md:inline-block">
+                      <span aria-hidden className="t-caption tabular w-6 shrink-0 text-right text-label-3">
                         {active && playing ? '▶' : index + 1}
                       </span>
 
@@ -307,11 +212,11 @@ export default function TrackList({
                         </span>
                       </button>
 
-                      <span className="t-caption hidden w-52 shrink-0 truncate text-label-2 lg:block">
+                      <span className="t-caption hidden w-40 shrink-0 truncate text-label-3 lg:block">
                         {song.album !== 'Unknown Album' ? song.album : '—'}
                       </span>
 
-                      <span className="t-caption tabular hidden w-12 shrink-0 text-right text-label-3 md:inline-block">
+                      <span className="t-caption tabular w-12 shrink-0 text-right text-label-3">
                         {fmtTime(song.duration)}
                       </span>
 
@@ -325,7 +230,7 @@ export default function TrackList({
                           aria-expanded={menuFor === song.id}
                           className="press rounded-[var(--r-xs)] px-1 text-label-3 opacity-0 transition-opacity duration-[var(--dur-fast)] hover:text-label group-hover:opacity-100 group-focus-within:opacity-100"
                         >
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+                          ⋯
                         </button>
                       </div>
                     </div>
@@ -333,7 +238,7 @@ export default function TrackList({
                     {menuFor === song.id && (
                       <div
                         role="menu"
-                        className="oto-glass absolute right-6 top-full z-20 w-48 overflow-hidden rounded-[var(--r-md)] py-1"
+                        className="oto-glass absolute right-6 top-full z-20 w-40 overflow-hidden rounded-[var(--r-md)] py-1"
                       >
                         {[
                           { label: 'Enrich metadata', run: () => onEnrich(song) },
@@ -351,24 +256,6 @@ export default function TrackList({
                             {item.label}
                           </button>
                         ))}
-                        {playlistNames.length > 0 && onAddToPlaylist && (
-                          <div className="my-1 border-y border-[var(--sep)] py-1">
-                            <p className="t-caption-2 px-3 py-0.5 text-label-3">Add to Playlist</p>
-                            {playlistNames.map((pl) => (
-                              <button
-                                key={pl}
-                                role="menuitem"
-                                onClick={() => {
-                                  setMenuFor(null);
-                                  onAddToPlaylist(pl, song);
-                                }}
-                                className="t-caption block w-full truncate px-3 py-1 text-left text-label-2 hover:bg-label-4 hover:text-label"
-                              >
-                                + {pl}
-                              </button>
-                            ))}
-                          </div>
-                        )}
                         <button
                           role="menuitem"
                           onClick={() => {

@@ -1,5 +1,6 @@
 import { withAuth, jsonOk, jsonError } from '@/src/core/api';
 import { readSongOrder, writeSongsOrderFromList, clearSongOrder } from '@/src/library/order-api';
+import { loadArtistAliases } from '@/src/library/artist-aliases';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -31,6 +32,9 @@ export const POST = withAuth(async ({ req }) => {
 
   if (entries.length === 0) return jsonError('no usable entries', 400);
 
+  // Matching needs the romanised -> Chinese alias table, or every renamed
+  // artist looks absent from the library.
+  await loadArtistAliases();
   const result = await writeSongsOrderFromList(body.source ?? 'imported', entries);
   return jsonOk(result);
 });

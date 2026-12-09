@@ -6,6 +6,8 @@ import { ToastProvider, useToast } from "./Toast";
 import Sidebar, { type LibraryView } from "./shell/Sidebar";
 import HomeView from "./shell/HomeView";
 import TrackList from "./shell/TrackList";
+import GroupGrid from "./shell/GroupGrid";
+import type { Group } from "@/src/library/collections";
 import DownloadView from "./shell/DownloadView";
 import PlayBar, { type RightPanelMode } from "./shell/PlayBar";
 import RightDrawer from "./shell/RightDrawer";
@@ -50,6 +52,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const [volume, setVolume] = useState(0.85);
   const [fullscreen, setFullscreen] = useState(false);
   const [rightPanel, setRightPanel] = useState<RightPanelMode>("none");
+  const [openGroup, setOpenGroup] = useState<Group | null>(null);
   const [editing, setEditing] = useState<Song | null>(null);
   const [deleting, setDeleting] = useState<Song | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -120,7 +123,15 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   }, [songs, playlistMap, playlist]);
 
   const queue = customQueue ?? libraryQueue;
-  const visibleSongs = libraryQueue;
+
+  /**
+   * "Recently Added" is a subset, not a re-sort: addedAt comes from the scan
+   * order, so sorting by it only reverses the catalog.
+   */
+  const visibleSongs = useMemo(() => {
+    if (view !== "recent" || playlist) return libraryQueue;
+    return [...libraryQueue].sort((a, b) => b.addedAt - a.addedAt).slice(0, 200);
+  }, [libraryQueue, view, playlist]);
   const current = currentIndex >= 0 ? queue[currentIndex] : undefined;
   const isPlayingCurrent = Boolean(current) && playing;
   const upNext = currentIndex >= 0 ? queue.slice(currentIndex + 1, currentIndex + 12) : [];
@@ -273,8 +284,12 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           songs={songs}
           view={view}
           playlist={playlist}
-          onView={setView}
+          onView={(v) => {
+            setOpenGroup(null);
+            setView(v);
+          }}
           onPlaylist={(p) => {
+            setOpenGroup(null);
             setPlaylist(p);
             if (p) setView("songs");
           }}
@@ -323,6 +338,25 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onRefreshTasks={() => void refreshTasks()}
               onLibraryChanged={() => void refreshLibrary()}
             />
+          ) : openGroup ? (
+            <TrackList
+              songs={openGroup.songs}
+              view={view}
+              playlist={openGroup.name}
+              currentId={current?.id}
+              playing={isPlayingCurrent}
+              onPlay={play}
+              onEdit={setEditing}
+              onDelete={setDeleting}
+              onEnrich={(s) => void handleEnrich(s)}
+              onClearPlaylist={() => setOpenGroup(null)}
+            />
+          ) : (view === "albums" || view === "artists") && !playlist ? (
+            <GroupGrid
+              songs={songs}
+              mode={view === "albums" ? "albums" : "artists"}
+              onOpenGroup={(group) => setOpenGroup(group)}
+            />
           ) : (
             <TrackList
               songs={visibleSongs}
@@ -334,9 +368,10 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onEdit={setEditing}
               onDelete={setDeleting}
               onEnrich={(s) => void handleEnrich(s)}
-              onClearPlaylist={() => setPlaylist(null)}
-              playlistNames={Object.keys(playlistMap)}
-              onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
+              onClearPlaylist={() => {
+                setPlaylist(null);
+                setOpenGroup(null);
+              }}
             />
           )}
 

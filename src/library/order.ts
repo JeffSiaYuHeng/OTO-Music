@@ -59,12 +59,36 @@ export function stripVersionNoise(input: string): string {
  * credit individually as well as the full string. CJK names are also tried
  * without their trailing Latin transliteration ("YELLOW黃宣" -> "YELLOW").
  */
+/**
+ * Romanised <-> Chinese aliases, collected from the renames themselves.
+ *
+ * A Spotify export names artists in Latin script ("Jay Chou") while the library
+ * now stores the Chinese form ("周杰伦"). Without this, every renamed track
+ * would fall out of the imported order.
+ *
+ * Keyed by normalised form on both sides so either direction resolves.
+ */
+const ARTIST_ALIASES = new Map<string, string[]>();
+
+export function registerArtistAlias(latin: string, chinese: string): void {
+  const a = normalizeForMatch(latin);
+  const b = normalizeForMatch(chinese);
+  if (!a || !b || a === b) return;
+  ARTIST_ALIASES.set(a, [...new Set([...(ARTIST_ALIASES.get(a) ?? []), b])]);
+  ARTIST_ALIASES.set(b, [...new Set([...(ARTIST_ALIASES.get(b) ?? []), a])]);
+}
+
+export function aliasesFor(artist: string): string[] {
+  return ARTIST_ALIASES.get(normalizeForMatch(artist)) ?? [];
+}
+
 export function artistVariants(artist: string): string[] {
   const out = new Set<string>();
   const full = artist.trim();
   if (!full) return [];
 
   out.add(full);
+  for (const alias of aliasesFor(full)) out.add(alias);
 
   // "A, B & C" and "A; B" and "A feat. B" all mean multiple credits.
   for (const part of full.split(/\s*(?:,|&|;|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*/i)) {
