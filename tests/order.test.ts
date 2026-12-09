@@ -62,19 +62,31 @@ test('an ambiguous title is left unmatched rather than guessed', () => {
   assert.equal(unmatched.length, 1);
 });
 
-test('applyOrder puts matched songs first and appends the rest by addedAt', () => {
+test('applyOrder puts newly added songs first, then the imported list', () => {
+  // A track added after the playlist was imported should be at the top, not
+  // buried under 1200 rows the playlist already decided the order of.
   const ordered = applyOrder(LIB, ['Queen - I Want to Break Free', 'Air Supply - Lost In Love']);
   assert.deepEqual(
     ordered.map((s) => s.id),
     [
-      'Queen - I Want to Break Free',
-      'Air Supply - Lost In Love',
-      // remaining, newest first
+      // not in the list, newest first
       'Eurythmics - Sweet Dreams (Are Made of This)',
       'Makoto Matsushita - Love Was Really Gone (2018 Remaster)',
       'Beyond - 海闊天空',
+      // then the list, in its own order
+      'Queen - I Want to Break Free',
+      'Air Supply - Lost In Love',
     ],
   );
+});
+
+test('a song absent from the list always sorts above one in it', () => {
+  const lib = [
+    song('old-in-list', 'A', 'One', 100),
+    song('brand-new', 'B', 'Two', 9999),
+  ];
+  const ordered = applyOrder(lib, ['old-in-list']);
+  assert.deepEqual(ordered.map((s) => s.id), ['brand-new', 'old-in-list']);
 });
 
 test('artistVariants splits multiple credits and CJK transliterations', () => {

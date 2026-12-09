@@ -252,18 +252,32 @@ export async function clearSongOrder(): Promise<void> {
 }
 
 /**
- * Apply the saved order to a song list: ordered songs first, everything else
- * after, preserving relative order inside each group. This keeps newly added
- * tracks findable instead of burying them.
+ * Apply the saved order to a song list.
+ *
+ * Tracks that are **not** in the imported list come first, newest first: a song
+ * added five minutes ago is what you want to see when you open the library, not
+ * something buried 1200 rows down because a playlist from months ago decided
+ * the order. Everything the list does contain follows, in list order.
+ *
+ * `addedAt` is the file's mtime, so "newest" means "most recently written",
+ * which covers downloaded, uploaded and retagged tracks alike.
  */
 export function applyOrder(songs: Song[], order: string[]): Song[] {
   const rank = new Map(order.map((id, i) => [id, i]));
+
   return [...songs].sort((a, b) => {
     const ra = rank.get(a.id);
     const rb = rank.get(b.id);
+
+    // Both in the list: follow it.
     if (ra !== undefined && rb !== undefined) return ra - rb;
-    if (ra !== undefined) return -1;
-    if (rb !== undefined) return 1;
+
+    // One in the list, one not: the outsider is newer by definition of being
+    // absent, so it goes first.
+    if (ra !== undefined) return 1;
+    if (rb !== undefined) return -1;
+
+    // Neither: newest first.
     return b.addedAt - a.addedAt;
   });
 }

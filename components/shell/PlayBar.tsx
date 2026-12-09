@@ -307,10 +307,31 @@ export default function PlayBar({
     };
     const onVolume = (event: Event) => {
       const target = (event as CustomEvent<number>).detail;
-      const audio = audioRef.current;
       if (!Number.isFinite(target)) return;
       const clamped = Math.min(1, Math.max(0, target));
       setVolume(clamped);
+
+      /**
+       * A remote cannot change the player's hardware volume, but it can change
+       * the software gain — which is what a user dragging the slider on their
+       * phone actually wants. Forward it over the command channel so the player
+       * applies it to its own audio element.
+       */
+      if (!isActiveRef.current) {
+        const key = getAccessKey();
+        void fetch('/api/player/control', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'content-type': 'application/json',
+            ...(key ? { 'x-oto-key': key } : {}),
+          },
+          body: JSON.stringify({ action: 'volume', volume: clamped }),
+        }).catch(() => {});
+        return;
+      }
+
+      const audio = audioRef.current;
       if (audio) audio.volume = clamped;
     };
     const onToggle = () => toggle();

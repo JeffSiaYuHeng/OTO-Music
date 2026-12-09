@@ -31,7 +31,6 @@ async function coverFor(file: string): Promise<{ url: string; exists: boolean }>
 export async function scanLibrary(): Promise<SongDetail[]> {
   const files = await listAudioFiles();
   const out: SongDetail[] = [];
-  let addedAt = Date.now();
 
   for (const file of files) {
     const full = path.join(SONGS_DIR, file);
@@ -53,7 +52,10 @@ export async function scanLibrary(): Promise<SongDetail[]> {
         duration: meta.format.duration ? Math.round(meta.format.duration) : 0,
         coverUrl: cover.url,
         src: `/api/media/${encodeURIComponent(file)}`,
-        addedAt: addedAt++,
+        // Real file mtime, not a counter. The old `Date.now() + i` made every
+        // scan look like a fresh import, so "recently added" meant nothing and
+        // newly downloaded tracks could not be surfaced first.
+        addedAt: stat.mtimeMs,
         sizeBytes: stat.size,
         bitrate: meta.format.bitrate,
         sampleRate: meta.format.sampleRate,
@@ -65,6 +67,9 @@ export async function scanLibrary(): Promise<SongDetail[]> {
         genre: meta.common.genre?.[0],
       });
     } catch {
+      // Unreadable tags still belongs in the library; take its timestamp
+      // separately so ordering stays honest.
+      const fallbackStat = await fs.stat(full).catch(() => null);
       out.push({
         id,
         filename: file,
@@ -74,7 +79,7 @@ export async function scanLibrary(): Promise<SongDetail[]> {
         duration: 0,
         coverUrl: '',
         src: `/api/media/${encodeURIComponent(file)}`,
-        addedAt: addedAt++,
+        addedAt: fallbackStat?.mtimeMs ?? 0,
         sizeBytes: 0,
         hasCover: false,
       });

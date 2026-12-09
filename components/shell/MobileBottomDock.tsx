@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Song } from "../types";
+import DevicePicker from "./DevicePicker";
+import { useActiveDevice } from "@/lib/use-active-device";
 
 export type MobileTab = "home" | "library" | "add" | "search";
 
@@ -29,6 +31,9 @@ export default function MobileBottomDock({
   onTogglePlay,
   onNext,
 }: MobileBottomDockProps) {
+  // The desktop play bar is hidden below md, so the device picker has to live
+  // here too — otherwise a phone can never choose which device plays.
+  const { devices, activeId, deviceId, transferTo } = useActiveDevice();
   const [collapsed, setCollapsed] = useState(false);
   const lastScrollTopRef = useRef<WeakMap<EventTarget, number>>(new WeakMap());
 
@@ -229,6 +234,15 @@ export default function MobileBottomDock({
                 <p className="truncate text-[11px] leading-tight text-white/65">{song.artist}</p>
               </div>
             </button>
+
+            {devices.length > 1 && (
+              <DevicePicker
+                devices={devices}
+                activeId={activeId}
+                deviceId={deviceId}
+                onTransfer={(id) => void transferTo(id)}
+              />
+            )}
 
             <button
               type="button"
