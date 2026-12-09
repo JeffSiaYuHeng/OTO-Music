@@ -102,7 +102,10 @@ export default function TrackList({
 
   return (
     <section className="flex min-w-0 flex-1 flex-col overflow-hidden" aria-label="Tracks">
-      <header className="shrink-0 border-b border-[var(--sep)] px-6 pb-3" style={{ paddingTop: 'max(var(--space-4), env(safe-area-inset-top))' }}>
+      <header
+        className="shrink-0 border-b border-[var(--sep)] px-4 pb-2.5 sm:px-6 sm:pb-3"
+        style={{ paddingTop: 'max(var(--space-4), env(safe-area-inset-top))' }}
+      >
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="t-title-1 truncate font-bold">{heading}</h1>
@@ -119,19 +122,19 @@ export default function TrackList({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search"
               aria-label="Search tracks"
-              className="t-subheadline w-40 rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-2.5 py-1.5 outline-none placeholder:text-label-3 focus:border-[var(--tint)] sm:w-56"
+              className="t-subheadline min-w-0 flex-1 rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-2.5 py-1.5 outline-none placeholder:text-label-3 focus:border-[var(--tint)] sm:w-56 sm:flex-none"
             />
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
               aria-label="Sort tracks"
-              className="t-subheadline rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-2 py-1.5 outline-none focus:border-[var(--tint)]"
+              className="t-subheadline shrink-0 rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-2 py-1.5 outline-none focus:border-[var(--tint)]"
             >
               <option value="default">Default</option>
               <option value="title">Title</option>
@@ -154,7 +157,7 @@ export default function TrackList({
         </div>
       ) : (
         <>
-          <div className="t-caption-2 flex shrink-0 items-center gap-3 border-b border-[var(--sep)] px-6 py-1.5 uppercase tracking-[var(--tracking-caption)] text-label-3">
+          <div className="t-caption-2 flex shrink-0 items-center gap-2.5 border-b border-[var(--sep)] px-4 py-1.5 uppercase sm:gap-3 sm:px-6 tracking-[var(--tracking-caption)] text-label-3">
             <span className="w-6 shrink-0 text-right">#</span>
             <span className="w-10 shrink-0" />
             <span className="min-w-0 flex-1">Song</span>
@@ -164,13 +167,22 @@ export default function TrackList({
           </div>
 
           <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin">
-            <ul role="list" className="pb-4">
+            {/*
+              The bottom dock floats over the list, so the last rows need more
+              clearance than the dock's own height: 70px dock + 16px breathing
+              room + the home indicator. Without this the final tracks cannot be
+              scrolled into view.
+            */}
+            <ul
+              role="list"
+              style={{ paddingBottom: 'calc(112px + env(safe-area-inset-bottom))' }}
+            >
               {visible.map((song, index) => {
                 const active = song.id === currentId;
                 return (
                   <li key={song.id} className="group relative">
                     <div
-                      className={`flex items-center gap-3 px-6 py-[6px] transition-colors duration-[var(--dur-fast)] ${
+                      className={`flex items-center gap-2.5 px-4 py-1.5 transition-colors duration-[var(--dur-fast)] sm:gap-3 sm:px-6 sm:py-[6px] ${
                         active ? 'bg-[color-mix(in_srgb,var(--tint)_16%,transparent)]' : 'hover:bg-label-4'
                       }`}
                     >

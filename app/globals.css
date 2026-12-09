@@ -103,6 +103,8 @@
   .hit-44 {
     position: relative;
   }
+  /* The pseudo-element must be able to receive the tap, otherwise it only
+     looks like a bigger target while the real hit area stays small. */
   .hit-44::after {
     content: '';
     position: absolute;
@@ -111,6 +113,8 @@
     width: 44px;
     height: 44px;
     transform: translate(-50%, -50%);
+    pointer-events: auto;
+    z-index: 0;
   }
 
   /* §7.3 ten-state press/release asymmetry */

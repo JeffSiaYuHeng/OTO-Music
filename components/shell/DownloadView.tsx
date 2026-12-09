@@ -160,29 +160,38 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="t-title-large font-bold tracking-tight text-label">Add Music</h1>
-            <p className="t-footnote mt-1 text-label-3">
-              Search tracks with 30s preview, paste YouTube/Spotify URLs, or upload local audio.
+            <p className="t-footnote mt-1 max-w-md text-label-3">
+              Preview, download, or upload.
             </p>
           </div>
 
-          <div className="grid w-full grid-cols-3 rounded-full border border-[var(--sep-glass)] bg-surface p-1 md:inline-flex md:w-auto" role="tablist">
+          {/*
+            Three labels of very different length in a fixed 3-column grid made
+            "Search & Download" wrap and squeeze the others. The short label is
+            shown on phones, the full one from md up.
+          */}
+          <div
+            className="grid w-full grid-cols-3 gap-1 rounded-full border border-[var(--sep-glass)] bg-surface p-1 md:inline-flex md:w-auto"
+            role="tablist"
+          >
             {(
               [
-                ["search", "Search & Download"],
-                ["url", "URL / Batch"],
-                ["upload", "Upload"],
+                ["search", "Search", "Search & Download"],
+                ["url", "URL", "URL / Batch"],
+                ["upload", "Upload", "Upload"],
               ] as const
-            ).map(([id, label]) => (
+            ).map(([id, short, full]) => (
               <button
                 key={id}
                 role="tab"
                 aria-selected={mode === id}
                 onClick={() => setMode(id)}
-                className={`press rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`press whitespace-nowrap rounded-full px-2 py-1.5 text-[13px] font-semibold transition-colors md:px-3.5 md:text-xs ${
                   mode === id ? "bg-[var(--tint)] text-white" : "text-label-2 hover:text-label"
                 }`}
               >
-                {label}
+                <span className="md:hidden">{short}</span>
+                <span className="hidden md:inline">{full}</span>
               </button>
             ))}
           </div>
@@ -214,7 +223,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                   type="search"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Search song title or artist (e.g. Penny Tai, Beyond, Fujii Kaze)…"
+                  placeholder="Song, artist, or album…"
                   className="t-subheadline h-11 w-full rounded-full border border-[var(--sep-glass)] bg-surface pl-11 pr-4 text-label outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
                 />
               </div>
@@ -327,7 +336,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                         setSearchTerm(card.q);
                         void runSearch(card.q);
                       }}
-                      className={`press group relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br ${card.grad} p-4 text-left transition-transform hover:scale-[1.015]`}
+                      className={`press group relative flex min-h-[92px] flex-col justify-between overflow-hidden rounded-[var(--r-lg)] border border-white/12 bg-gradient-to-br ${card.grad} p-3 text-left transition-transform active:scale-[0.98] sm:min-h-[104px] sm:p-4`}
                     >
                       <p className="text-[14px] font-bold text-white">{card.title}</p>
                       <p className="mt-1 truncate text-[11px] text-white/65">{card.sub}</p>

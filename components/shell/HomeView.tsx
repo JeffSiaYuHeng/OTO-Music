@@ -42,8 +42,14 @@ function Shelf({
   const ref = useRef<HTMLDivElement | null>(null);
   return (
     <div className="mt-8 first:mt-6">
+      {/* The visual height is the 22px heading, well under the 44pt touch
+          minimum; hit-44 expands the tappable area without moving anything. */}
       {onSeeAll ? (
-        <button onClick={onSeeAll} className="group mb-3.5 inline-flex items-center gap-1 text-left">
+        <button
+          onClick={onSeeAll}
+          aria-label={`See all ${title}`}
+          className="group -mx-1 mb-2 inline-flex min-h-[44px] items-center gap-1 px-1 text-left"
+        >
           <h2 className="t-headline text-label group-hover:underline">{title}</h2>
           <ChevronRight className="size-4 text-label-3 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-label" />
         </button>
