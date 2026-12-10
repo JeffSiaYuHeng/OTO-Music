@@ -8,6 +8,8 @@ interface DevicePickerProps {
   activeId: string | null;
   deviceId: string;
   onTransfer: (id: string) => void;
+  iconOnly?: boolean;
+  align?: "right" | "center";
 }
 
 function DeviceIcon({ platform, className = "size-3.5 shrink-0" }: { platform?: string; className?: string }) {
@@ -39,7 +41,14 @@ function DeviceIcon({ platform, className = "size-3.5 shrink-0" }: { platform?: 
 /**
  * Spotify Connect style output picker.
  */
-export default function DevicePicker({ devices, activeId, deviceId, onTransfer }: DevicePickerProps) {
+export default function DevicePicker({
+  devices,
+  activeId,
+  deviceId,
+  onTransfer,
+  iconOnly = false,
+  align = "right",
+}: DevicePickerProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -72,30 +81,43 @@ export default function DevicePicker({ devices, activeId, deviceId, onTransfer }
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`Output device: ${active?.name ?? 'this device'}`}
-        className="press flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+        title={`Output: ${active?.name ?? 'This device'}`}
+        className={
+          iconOnly
+            ? `press grid size-10 place-items-center rounded-full transition-colors ${
+                open || !isThisDevice ? 'bg-white/20 text-[var(--tint-text)]' : 'text-white/75 hover:bg-white/10 hover:text-white'
+              }`
+            : "press flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+        }
       >
-        <DeviceIcon platform={active?.platform} className="size-3.5 shrink-0" />
-        <span className="hidden max-w-[90px] truncate sm:inline">{active?.name ?? 'This device'}</span>
-        <svg
-          className={`size-3 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
+        <DeviceIcon platform={active?.platform} className={iconOnly ? "size-[18px] shrink-0" : "size-3.5 shrink-0"} />
+        {!iconOnly && (
+          <>
+            <span className="hidden max-w-[90px] truncate sm:inline">{active?.name ?? 'This device'}</span>
+            <svg
+              className={`size-3 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </>
+        )}
       </button>
 
       {open && (
         <div
           role="listbox"
           aria-label="Playback output"
-          className="oto-glass absolute bottom-[calc(100%+8px)] right-0 z-40 w-56 overflow-hidden rounded-[16px] p-1 text-white"
+          className={`oto-glass absolute bottom-[calc(100%+8px)] z-40 w-56 overflow-hidden rounded-[16px] p-1 text-white ${
+            align === 'center' ? 'left-1/2 -translate-x-1/2' : 'right-0'
+          }`}
           style={{
-            transformOrigin: 'bottom right',
+            transformOrigin: align === 'center' ? 'bottom center' : 'bottom right',
             animation: 'oto-menu-in 220ms cubic-bezier(0.32, 0.72, 0, 1) both',
           }}
         >

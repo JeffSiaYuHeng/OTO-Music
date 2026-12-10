@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Song } from "../types";
 import { fmtTime, getAccessKey } from "@/lib/client";
-import { useActiveDevice } from "@/lib/use-active-device";
+import type { DeviceInfo } from "@/lib/use-active-device";
 import DevicePicker from "./DevicePicker";
 import {
   registerHandlers,
@@ -14,14 +14,36 @@ import {
 } from "@/lib/media-session";
 
 export type RightPanelMode = "none" | "lyrics" | "queue";
+export type RepeatMode = "off" | "all" | "one";
+export type SleepTimerState =
+  | { mode: "off" }
+  | { mode: "track" }
+  | { mode: "until"; endsAt: number };
+
+export interface ActiveDeviceControls {
+  isPlayer: boolean;
+  devices: DeviceInfo[];
+  activeId: string | null;
+  deviceId: string;
+  transferTo: (id: string) => Promise<void>;
+  claim: () => Promise<void>;
+  refresh: () => Promise<void>;
+}
 
 interface PlayBarProps {
   queue: Song[];
   currentIndex: number;
   shuffle: boolean;
+  repeat: RepeatMode;
+  sleepTimer: SleepTimerState;
+  sleepRemainingSec: number | null;
+  activeDevice: ActiveDeviceControls;
   rightPanel: RightPanelMode;
   onToggleRightPanel: (panel: "lyrics" | "queue") => void;
   onToggleShuffle: () => void;
+  onCycleRepeat: () => void;
+  onSetSleepTimer: (timer: SleepTimerState) => void;
+  onSleepTimerTriggered?: () => void;
   onIndexChange: (index: number) => void;
   onOpenFullscreen: () => void;
   onTimeUpdate?: (progress: number, duration: number, playing: boolean, volume: number) => void;
@@ -31,21 +53,29 @@ export default function PlayBar({
   queue,
   currentIndex,
   shuffle,
+  repeat,
+  sleepTimer,
+  sleepRemainingSec,
+  activeDevice,
   rightPanel,
   onToggleRightPanel,
   onToggleShuffle,
+  onCycleRepeat,
+  onSetSleepTimer,
+  onSleepTimerTriggered,
   onIndexChange,
   onOpenFullscreen,
   onTimeUpdate,
 }: PlayBarProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const volumeWrapRef = useRef<HTMLDivElement | null>(null);
+  const sleepWrapRef = useRef<HTMLDivElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.85);
   const [volumeOpen, setVolumeOpen] = useState(false);
-  const [repeat, setRepeat] = useState<"off" | "all">("all");
+  const [sleepOpen, setSleepOpen] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
   const [scrubHover, setScrubHover] = useState(false);
   const scrubActive = scrubbing || scrubHover;
@@ -55,7 +85,7 @@ export default function PlayBar({
    * remote) shows the same transport but stays silent and forwards commands —
    * the Spotify Connect model.
    */
-  const { isPlayer, devices, activeId, deviceId, transferTo, claim, refresh: refreshDevices } = useActiveDevice();
+  const { isPlayer, devices, activeId, deviceId, transferTo, claim, refresh: refreshDevices } = activeDevice;
   const lastSeqRef = useRef<number | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
   const pendingPlayRef = useRef<boolean | null>(null);
@@ -445,6 +475,22 @@ export default function PlayBar({
   }, [volumeOpen]);
 
   useEffect(() => {
+    if (!sleepOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (sleepWrapRef.current && !sleepWrapRef.current.contains(e.target as Node)) setSleepOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSleepOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [sleepOpen]);
+
+  useEffect(() => {
     const onSeek = (event: Event) => {
       const target = (event as CustomEvent<number>).detail;
       if (!Number.isFinite(target)) return;
@@ -492,17 +538,29 @@ export default function PlayBar({
       if (audio) audio.volume = clamped;
     };
     const onToggle = () => toggle();
+    const onPause = () => {
+      if (!isActiveRef.current) {
+        setPlaying(false);
+        sendControl("pause");
+        return;
+      }
+      const audio = audioRef.current;
+      if (audio) audio.pause();
+      setPlaying(false);
+    };
     const onStep = (event: Event) => step((event as CustomEvent<number>).detail);
     window.addEventListener("oto:seek", onSeek);
     window.addEventListener("oto:remote-play-id", onRemotePlayId);
     window.addEventListener("oto:volume", onVolume);
     window.addEventListener("oto:toggle", onToggle);
+    window.addEventListener("oto:pause", onPause);
     window.addEventListener("oto:step", onStep);
     return () => {
       window.removeEventListener("oto:seek", onSeek);
       window.removeEventListener("oto:remote-play-id", onRemotePlayId);
       window.removeEventListener("oto:volume", onVolume);
       window.removeEventListener("oto:toggle", onToggle);
+      window.removeEventListener("oto:pause", onPause);
       window.removeEventListener("oto:step", onStep);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -676,7 +734,25 @@ export default function PlayBar({
         }}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || song?.duration || 0)}
         onSeeked={(e) => setPositionState(e.currentTarget.currentTime, e.currentTarget.duration)}
-        onEnded={() => step(1)}
+        onEnded={() => {
+          if (sleepTimer.mode === "track") {
+            const audio = audioRef.current;
+            if (audio) audio.pause();
+            setPlaying(false);
+            onSleepTimerTriggered?.();
+            return;
+          }
+          if (repeat === "one") {
+            const audio = audioRef.current;
+            if (audio) {
+              audio.currentTime = 0;
+              setProgress(0);
+              void audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+            }
+            return;
+          }
+          step(1);
+        }}
       />
 
       <div className="oto-glass pointer-events-auto hidden md:flex h-[60px] w-full max-w-[740px] items-center gap-3 rounded-full pl-4 pr-3">
@@ -740,12 +816,12 @@ export default function PlayBar({
           </button>
 
           <button
-            onClick={() => setRepeat((r) => (r === "all" ? "off" : "all"))}
-            aria-pressed={repeat === "all"}
-            aria-label="Repeat"
-            title="Repeat"
-            className={`press hidden size-7 place-items-center rounded-full transition-colors hover:bg-white/10 sm:grid ${
-              repeat === "all" ? "text-[var(--tint-text)]" : "text-white/45 hover:text-white/85"
+            onClick={onCycleRepeat}
+            aria-pressed={repeat !== "off"}
+            aria-label={repeat === "one" ? "Repeat One" : repeat === "all" ? "Repeat All" : "Repeat Off"}
+            title={repeat === "one" ? "Repeat One" : repeat === "all" ? "Repeat All" : "Repeat Off"}
+            className={`press relative hidden size-7 place-items-center rounded-full transition-colors hover:bg-white/10 sm:grid ${
+              repeat !== "off" ? "text-[var(--tint-text)]" : "text-white/45 hover:text-white/85"
             }`}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
@@ -754,6 +830,11 @@ export default function PlayBar({
               <polyline points="7 23 3 19 7 15" />
               <path d="M21 13v2a4 4 0 0 1-4 4H3" />
             </svg>
+            {repeat === "one" && (
+              <span className="absolute -right-0.5 -top-0.5 grid size-3.5 place-items-center rounded-full bg-[var(--tint)] text-[8px] font-bold leading-none text-white">
+                1
+              </span>
+            )}
           </button>
 
           {/* Which device is producing sound. Hidden until a second device
@@ -907,6 +988,72 @@ export default function PlayBar({
             </div>
           ) : (
             <>
+              <div className="relative" ref={sleepWrapRef}>
+                <button
+                  type="button"
+                  onClick={() => setSleepOpen((v) => !v)}
+                  aria-expanded={sleepOpen}
+                  aria-label="Sleep Timer"
+                  title={
+                    sleepTimer.mode === "track"
+                      ? "Sleep after this track"
+                      : sleepTimer.mode === "until" && sleepRemainingSec !== null
+                        ? `Sleep in ${fmtTime(sleepRemainingSec)}`
+                        : "Sleep Timer"
+                  }
+                  className={`press flex h-8 items-center gap-1 rounded-full px-2 transition-colors hover:bg-white/10 ${
+                    sleepTimer.mode !== "off" ? "bg-white/15 text-[var(--tint-text)]" : "text-white/75 hover:text-white"
+                  }`}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                  </svg>
+                  {sleepTimer.mode === "track" && <span className="text-[10px] font-semibold">End</span>}
+                  {sleepTimer.mode === "until" && sleepRemainingSec !== null && (
+                    <span className="tabular text-[10px] font-semibold">{fmtTime(sleepRemainingSec)}</span>
+                  )}
+                </button>
+                {sleepOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Sleep Timer"
+                    className="oto-glass absolute bottom-[calc(100%+8px)] right-0 z-40 w-44 overflow-hidden rounded-[16px] p-1 text-white"
+                    style={{
+                      transformOrigin: "bottom right",
+                      animation: "oto-menu-in 220ms cubic-bezier(0.32, 0.72, 0, 1) both",
+                    }}
+                  >
+                    <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                      Sleep Timer
+                    </p>
+                    {[
+                      { label: "Off", active: sleepTimer.mode === "off", run: () => onSetSleepTimer({ mode: "off" }) },
+                      { label: "End of track", active: sleepTimer.mode === "track", run: () => onSetSleepTimer({ mode: "track" }) },
+                      { label: "15 minutes", active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 15 * 60_000 }) },
+                      { label: "30 minutes", active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 30 * 60_000 }) },
+                      { label: "45 minutes", active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 45 * 60_000 }) },
+                      { label: "60 minutes", active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 60 * 60_000 }) },
+                    ].map((opt) => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          opt.run();
+                          setSleepOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-[11px] px-3 py-1.5 text-left text-[12.5px] transition-colors ${
+                          opt.active ? "bg-white/14 font-semibold text-white" : "text-white/80 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {opt.active && <span className="text-[var(--tint-text)]">✓</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <button
                 onClick={() => onToggleRightPanel("lyrics")}
                 aria-pressed={rightPanel === "lyrics"}

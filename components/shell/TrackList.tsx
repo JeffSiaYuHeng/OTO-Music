@@ -19,7 +19,14 @@ interface TrackListProps {
   onEnrich: (song: Song) => void;
   onClearPlaylist: () => void;
   playlistNames?: string[];
+  isCustomPlaylist?: boolean;
+  canManagePlaylist?: boolean;
   onAddToPlaylist?: (playlistName: string, song: Song) => void;
+  onRemoveFromPlaylist?: (song: Song) => void;
+  onRenamePlaylist?: (newName: string) => void;
+  onDeletePlaylist?: () => void;
+  onPlayNext?: (song: Song) => void;
+  onAddToQueue?: (song: Song) => void;
   favoriteIds?: Set<string>;
   onToggleFavorite?: (song: Song) => void;
 }
@@ -41,7 +48,14 @@ export default function TrackList({
   onEnrich,
   onClearPlaylist,
   playlistNames = [],
+  isCustomPlaylist = false,
+  canManagePlaylist = false,
   onAddToPlaylist,
+  onRemoveFromPlaylist,
+  onRenamePlaylist,
+  onDeletePlaylist,
+  onPlayNext,
+  onAddToQueue,
   favoriteIds,
   onToggleFavorite,
 }: TrackListProps) {
@@ -49,6 +63,13 @@ export default function TrackList({
   const [sort, setSort] = useState<SortKey>('default');
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [sortOpen, setSortOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+
+  useEffect(() => {
+    setRenaming(false);
+    setRenameDraft(playlist ?? '');
+  }, [playlist]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -126,14 +147,86 @@ export default function TrackList({
       <header className="shrink-0 border-b border-[var(--sep)] px-4 pb-3 md:px-6" style={{ paddingTop: 'max(var(--space-4), env(safe-area-inset-top))' }}>
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div className="min-w-0">
-            <h1 className="t-title-1 truncate font-bold">{heading}</h1>
-            <p className="t-caption tabular mt-0.5 text-label-3">
-              {visible.length} {visible.length === 1 ? 'song' : 'songs'}
+            {renaming && canManagePlaylist && onRenamePlaylist ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = renameDraft.trim();
+                  if (trimmed && trimmed !== playlist) onRenamePlaylist(trimmed);
+                  setRenaming(false);
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  autoFocus
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setRenaming(false);
+                      setRenameDraft(playlist ?? '');
+                    }
+                  }}
+                  aria-label="Playlist name"
+                  className="t-title-2 h-9 min-w-0 rounded-[10px] border border-white/25 bg-white/[0.08] px-3 font-bold text-label outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!renameDraft.trim()}
+                  className="press h-9 rounded-[10px] bg-[var(--tint)] px-3 text-xs font-semibold text-white disabled:opacity-40"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenaming(false);
+                    setRenameDraft(playlist ?? '');
+                  }}
+                  className="press h-9 rounded-[10px] bg-white/[0.08] px-2.5 text-xs font-medium text-label-2 hover:bg-white/[0.12]"
+                >
+                  Cancel
+                </button>
+              </form>
+            ) : (
+              <h1 className="t-title-1 truncate font-bold">{heading}</h1>
+            )}
+            <p className="t-caption tabular mt-0.5 flex flex-wrap items-center gap-x-1.5 text-label-3">
+              <span>
+                {visible.length} {visible.length === 1 ? 'song' : 'songs'}
+              </span>
               {playlist ? (
                 <>
-                  {' · '}
+                  <span aria-hidden>·</span>
                   <button onClick={onClearPlaylist} className="text-accent-text hover:underline">
                     clear
+                  </button>
+                </>
+              ) : null}
+              {canManagePlaylist && onRenamePlaylist && !renaming ? (
+                <>
+                  <span aria-hidden>·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenameDraft(playlist ?? '');
+                      setRenaming(true);
+                    }}
+                    className="text-label-2 hover:text-label hover:underline"
+                  >
+                    Rename
+                  </button>
+                </>
+              ) : null}
+              {canManagePlaylist && onDeletePlaylist ? (
+                <>
+                  <span aria-hidden>·</span>
+                  <button
+                    type="button"
+                    onClick={onDeletePlaylist}
+                    className="text-[var(--danger)] hover:underline"
+                  >
+                    Delete playlist
                   </button>
                 </>
               ) : null}
@@ -343,14 +436,50 @@ export default function TrackList({
                     {menuFor === song.id && (
                       <div
                         role="menu"
-                        className="oto-glass absolute right-6 top-full z-20 w-48 overflow-hidden rounded-[var(--r-md)] py-1"
+                        className="oto-glass absolute right-6 top-full z-20 w-52 overflow-hidden rounded-[var(--r-md)] py-1"
                       >
+                        {(onPlayNext || onAddToQueue) && (
+                          <div className="mb-1 border-b border-[var(--sep)] pb-1">
+                            {onPlayNext && (
+                              <button
+                                role="menuitem"
+                                onClick={() => {
+                                  setMenuFor(null);
+                                  onPlayNext(song);
+                                }}
+                                className="t-caption block w-full px-3 py-1.5 text-left font-medium text-label hover:bg-label-4"
+                              >
+                                Play Next
+                              </button>
+                            )}
+                            {onAddToQueue && (
+                              <button
+                                role="menuitem"
+                                onClick={() => {
+                                  setMenuFor(null);
+                                  onAddToQueue(song);
+                                }}
+                                className="t-caption block w-full px-3 py-1.5 text-left text-label-2 hover:bg-label-4 hover:text-label"
+                              >
+                                Add to Queue
+                              </button>
+                            )}
+                          </div>
+                        )}
                         {[
                           ...(onToggleFavorite
                             ? [
                                 {
                                   label: favoriteIds?.has(song.id) ? 'Remove from Favourites' : 'Favourite',
                                   run: () => onToggleFavorite(song),
+                                },
+                              ]
+                            : []),
+                          ...(isCustomPlaylist && playlist && playlist !== 'Favourite Songs' && onRemoveFromPlaylist
+                            ? [
+                                {
+                                  label: `Remove from “${playlist}”`,
+                                  run: () => onRemoveFromPlaylist(song),
                                 },
                               ]
                             : []),
@@ -364,27 +493,29 @@ export default function TrackList({
                               setMenuFor(null);
                               item.run();
                             }}
-                            className="t-caption block w-full px-3 py-1.5 text-left text-label-2 hover:bg-label-4 hover:text-label"
+                            className="t-caption block w-full truncate px-3 py-1.5 text-left text-label-2 hover:bg-label-4 hover:text-label"
                           >
                             {item.label}
                           </button>
                         ))}
-                        {playlistNames.length > 0 && onAddToPlaylist && (
+                        {playlistNames.filter((pl) => pl !== playlist).length > 0 && onAddToPlaylist && (
                           <div className="my-1 border-y border-[var(--sep)] py-1">
                             <p className="t-caption-2 px-3 py-0.5 text-label-3">Add to Playlist</p>
-                            {playlistNames.map((pl) => (
-                              <button
-                                key={pl}
-                                role="menuitem"
-                                onClick={() => {
-                                  setMenuFor(null);
-                                  onAddToPlaylist(pl, song);
-                                }}
-                                className="t-caption block w-full truncate px-3 py-1 text-left text-label-2 hover:bg-label-4 hover:text-label"
-                              >
-                                + {pl}
-                              </button>
-                            ))}
+                            {playlistNames
+                              .filter((pl) => pl !== playlist)
+                              .map((pl) => (
+                                <button
+                                  key={pl}
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setMenuFor(null);
+                                    onAddToPlaylist(pl, song);
+                                  }}
+                                  className="t-caption block w-full truncate px-3 py-1 text-left text-label-2 hover:bg-label-4 hover:text-label"
+                                >
+                                  + {pl}
+                                </button>
+                              ))}
                           </div>
                         )}
                         <button

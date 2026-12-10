@@ -20,6 +20,7 @@ interface SidebarProps {
   onView: (view: LibraryView) => void;
   onPlaylist: (name: string | null) => void;
   playlists: string[];
+  favoriteCount: number;
   onCreatePlaylist: (name: string) => void;
   onOpenDownload: () => void;
   downloadActive: boolean;
@@ -111,6 +112,7 @@ export default function Sidebar({
   onView,
   onPlaylist,
   playlists,
+  favoriteCount,
   onCreatePlaylist,
   onOpenDownload,
   downloadActive,
@@ -156,6 +158,24 @@ export default function Sidebar({
         </ul>
 
         <Section title="Library" className="mt-5">
+          <Row
+            active={playlist === "Favourite Songs"}
+            icon={
+              <svg
+                className={`size-[17px] shrink-0 transition-colors ${
+                  playlist === "Favourite Songs" ? "text-[var(--tint)]" : "text-[var(--tint-text)]/85"
+                }`}
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden
+              >
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+              </svg>
+            }
+            label="Favourite Songs"
+            badge={favoriteCount}
+            onClick={() => onPlaylist("Favourite Songs")}
+          />
           {LIBRARY_VIEWS.map((item) => {
             const active = !playlist && view === item.id;
             return (

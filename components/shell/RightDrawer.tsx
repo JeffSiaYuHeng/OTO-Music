@@ -21,7 +21,9 @@ interface RightDrawerProps {
   upNext: Song[];
   progress: number;
   duration: number;
-  onSelectSong: (song: Song) => void;
+  onSelectUpNext: (offset: number) => void;
+  onMoveQueueItem?: (offset: number, direction: -1 | 1) => void;
+  onRemoveFromQueue?: (offset: number) => void;
   onSeek: (seconds: number) => void;
   onOpenFullscreen: () => void;
   onClose: () => void;
@@ -33,7 +35,9 @@ export default function RightDrawer({
   upNext,
   progress,
   duration,
-  onSelectSong,
+  onSelectUpNext,
+  onMoveQueueItem,
+  onRemoveFromQueue,
   onSeek,
   onOpenFullscreen,
   onClose,
@@ -156,10 +160,14 @@ export default function RightDrawer({
           ) : (
             <ul className="cascade space-y-0.5" role="list">
               {upNext.map((item, idx) => (
-                <li key={`${item.id}-${idx}`} style={{ ["--i" as string]: Math.min(idx, 12) }}>
+                <li
+                  key={`${item.id}-${idx}`}
+                  style={{ ["--i" as string]: Math.min(idx, 12) }}
+                  className="group flex items-center gap-1 rounded-[10px] px-1.5 py-1 transition-colors hover:bg-white/8"
+                >
                   <button
-                    onClick={() => onSelectSong(item)}
-                    className="group flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-white/8"
+                    onClick={() => onSelectUpNext(idx)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 px-0.5 py-0.5 text-left"
                   >
                     {item.coverUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -177,6 +185,52 @@ export default function RightDrawer({
                       </p>
                     </div>
                   </button>
+                  {(onMoveQueueItem || onRemoveFromQueue) && (
+                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                      {onMoveQueueItem && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => onMoveQueueItem(idx, -1)}
+                            aria-label={`Move ${item.title} up`}
+                            title="Move up"
+                            className="press grid size-6 place-items-center rounded-md text-label-3 hover:bg-white/10 hover:text-label disabled:opacity-25"
+                          >
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                              <polyline points="18 15 12 9 6 15" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === upNext.length - 1}
+                            onClick={() => onMoveQueueItem(idx, 1)}
+                            aria-label={`Move ${item.title} down`}
+                            title="Move down"
+                            className="press grid size-6 place-items-center rounded-md text-label-3 hover:bg-white/10 hover:text-label disabled:opacity-25"
+                          >
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                              <polyline points="6 9 12 15 18 9" />
+                            </svg>
+                          </button>
+                        </>
+                      )}
+                      {onRemoveFromQueue && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveFromQueue(idx)}
+                          aria-label={`Remove ${item.title} from queue`}
+                          title="Remove from queue"
+                          className="press grid size-6 place-items-center rounded-md text-label-3 hover:bg-white/10 hover:text-[var(--danger)]"
+                        >
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                            <line x1="18" y1="6" x2="6" y2="18" />
+                            <line x1="6" y1="6" x2="18" y2="18" />
+                          </svg>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

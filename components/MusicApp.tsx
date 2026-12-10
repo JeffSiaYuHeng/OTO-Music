@@ -10,7 +10,8 @@ import GroupGrid from "./shell/GroupGrid";
 import ProfileView from "./shell/ProfileView";
 import type { Group } from "@/src/library/collections";
 import DownloadView from "./shell/DownloadView";
-import PlayBar, { type RightPanelMode } from "./shell/PlayBar";
+import PlayBar, { type RepeatMode, type RightPanelMode, type SleepTimerState } from "./shell/PlayBar";
+import { useActiveDevice } from "@/lib/use-active-device";
 import RightDrawer from "./shell/RightDrawer";
 import FullscreenPlayer from "./shell/FullscreenPlayer";
 import MobileLibraryHub from "./shell/MobileLibraryHub";
@@ -50,6 +51,10 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [playing, setPlaying] = useState(false);
   const [shuffle, setShuffle] = useState(false);
+  const [repeat, setRepeat] = useState<RepeatMode>("all");
+  const [sleepTimer, setSleepTimer] = useState<SleepTimerState>({ mode: "off" });
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
+  const activeDevice = useActiveDevice();
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.85);
@@ -58,6 +63,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const [openGroup, setOpenGroup] = useState<Group | null>(null);
   const [editing, setEditing] = useState<Song | null>(null);
   const [deleting, setDeleting] = useState<Song | null>(null);
+  const [deletingPlaylist, setDeletingPlaylist] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -137,7 +143,95 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   }, [libraryQueue, view, playlist]);
   const current = currentIndex >= 0 ? queue[currentIndex] : undefined;
   const isPlayingCurrent = Boolean(current) && playing;
-  const upNext = currentIndex >= 0 ? queue.slice(currentIndex + 1, currentIndex + 12) : [];
+  const upNext = currentIndex >= 0 ? queue.slice(currentIndex + 1, currentIndex + 31) : [];
+
+  const cycleRepeat = useCallback(() => {
+    setRepeat((r) => (r === "off" ? "all" : r === "all" ? "one" : "off"));
+  }, []);
+
+  useEffect(() => {
+    if (sleepTimer.mode !== "until") {
+      setSleepRemainingSec(null);
+      return;
+    }
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((sleepTimer.endsAt - Date.now()) / 1000));
+      setSleepRemainingSec(left);
+      if (left <= 0) {
+        window.dispatchEvent(new CustomEvent("oto:pause"));
+        setSleepTimer({ mode: "off" });
+        setSleepRemainingSec(null);
+        toast("Sleep timer paused playback", "info");
+      }
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [sleepTimer, toast]);
+
+  function handlePlayNext(song: Song) {
+    const base = customQueue ?? libraryQueue;
+    if (currentIndex < 0 || !current) {
+      const nextQueue = [song, ...base.filter((item) => item.id !== song.id)];
+      setCustomQueue(nextQueue);
+      setCurrentIndex(0);
+      if (typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
+        window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: song.id }));
+      }
+      toast(`Playing “${song.title}”`, "success");
+      return;
+    }
+    const head = base.slice(0, currentIndex + 1);
+    const tail = base.slice(currentIndex + 1).filter((item) => item.id !== song.id);
+    setCustomQueue([...head, song, ...tail]);
+    toast(`Playing “${song.title}” next`, "success");
+  }
+
+  function handleAddToQueue(song: Song) {
+    const base = customQueue ?? libraryQueue;
+    if (currentIndex < 0 || !current) {
+      const nextQueue = [song, ...base.filter((item) => item.id !== song.id)];
+      setCustomQueue(nextQueue);
+      setCurrentIndex(0);
+      if (typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
+        window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: song.id }));
+      }
+      toast(`Added “${song.title}” to queue`, "success");
+      return;
+    }
+    const head = base.slice(0, currentIndex + 1);
+    const tail = base.slice(currentIndex + 1).filter((item) => item.id !== song.id);
+    setCustomQueue([...head, ...tail, song]);
+    toast(`Added “${song.title}” to queue`, "success");
+  }
+
+  function handleSelectUpNext(offset: number) {
+    const targetIdx = currentIndex + 1 + offset;
+    if (targetIdx >= 0 && targetIdx < queue.length) {
+      setCurrentIndex(targetIdx);
+      const chosen = queue[targetIdx];
+      if (chosen && typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
+        window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: chosen.id }));
+      }
+    }
+  }
+
+  function handleMoveQueueItem(offset: number, direction: -1 | 1) {
+    const base = [...(customQueue ?? libraryQueue)];
+    const fromIdx = currentIndex + 1 + offset;
+    const toIdx = fromIdx + direction;
+    if (fromIdx <= currentIndex || toIdx <= currentIndex || fromIdx >= base.length || toIdx >= base.length) return;
+    [base[fromIdx], base[toIdx]] = [base[toIdx], base[fromIdx]];
+    setCustomQueue(base);
+  }
+
+  function handleRemoveFromQueue(offset: number) {
+    const base = [...(customQueue ?? libraryQueue)];
+    const targetIdx = currentIndex + 1 + offset;
+    if (targetIdx <= currentIndex || targetIdx >= base.length) return;
+    base.splice(targetIdx, 1);
+    setCustomQueue(base);
+  }
 
   function play(song: Song) {
     setCustomQueue(null);
@@ -249,6 +343,37 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     await savePlaylists(next, exists ? "Removed from Favourite Songs" : "Added to Favourite Songs");
   }
 
+  async function handleRemoveFromPlaylist(plName: string, song: Song) {
+    const existing = playlistMap[plName] ?? [];
+    if (!existing.includes(song.id)) return;
+    const next = { ...playlistMap, [plName]: existing.filter((id) => id !== song.id) };
+    await savePlaylists(next, `Removed from “${plName}”`);
+  }
+
+  async function handleRenamePlaylist(oldName: string, rawNewName: string) {
+    const newName = rawNewName.trim();
+    if (!newName || newName === oldName) return;
+    if (newName === FAV_PLAYLIST || playlistMap[newName]) {
+      toast(`Playlist “${newName}” already exists`, "warning");
+      return;
+    }
+    const next: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(playlistMap)) {
+      next[k === oldName ? newName : k] = v;
+    }
+    await savePlaylists(next, `Renamed playlist to “${newName}”`);
+    if (playlist === oldName) setPlaylist(newName);
+  }
+
+  async function handleDeletePlaylist(plName: string) {
+    if (plName === FAV_PLAYLIST) return;
+    const next = { ...playlistMap };
+    delete next[plName];
+    setDeletingPlaylist(null);
+    if (playlist === plName) setPlaylist(null);
+    await savePlaylists(next, `Deleted playlist “${plName}”`);
+  }
+
   async function handleDelete(song: Song) {
     try {
       await api("/api/delete", { method: "POST", body: JSON.stringify({ filename: `${song.id}.mp3` }) });
@@ -341,7 +466,8 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
             setPlaylist(p);
             if (p) setView("songs");
           }}
-          playlists={Object.keys(playlistMap)}
+          playlists={Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST)}
+          favoriteCount={favoriteIds.size}
           onCreatePlaylist={(name) => void handleCreatePlaylist(name)}
           onOpenDownload={() => {
             setPlaylist(null);
@@ -402,6 +528,8 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onEnrich={(s) => void handleEnrich(s)}
               playlistNames={Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST)}
               onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
+              onPlayNext={handlePlayNext}
+              onAddToQueue={handleAddToQueue}
               favoriteIds={favoriteIds}
               onToggleFavorite={(s) => void handleToggleFavorite(s)}
               onClearPlaylist={() => setOpenGroup(null)}
@@ -424,7 +552,14 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onDelete={setDeleting}
               onEnrich={(s) => void handleEnrich(s)}
               playlistNames={Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST)}
+              isCustomPlaylist={Boolean(playlist)}
+              canManagePlaylist={Boolean(playlist && playlist !== FAV_PLAYLIST)}
               onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
+              onRemoveFromPlaylist={playlist ? (s) => void handleRemoveFromPlaylist(playlist, s) : undefined}
+              onRenamePlaylist={playlist ? (nextName) => void handleRenamePlaylist(playlist, nextName) : undefined}
+              onDeletePlaylist={playlist && playlist !== FAV_PLAYLIST ? () => setDeletingPlaylist(playlist) : undefined}
+              onPlayNext={handlePlayNext}
+              onAddToQueue={handleAddToQueue}
               favoriteIds={favoriteIds}
               onToggleFavorite={(s) => void handleToggleFavorite(s)}
               onClearPlaylist={() => {
@@ -438,9 +573,20 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
             queue={queue}
             currentIndex={currentIndex}
             shuffle={shuffle}
+            repeat={repeat}
+            sleepTimer={sleepTimer}
+            sleepRemainingSec={sleepRemainingSec}
+            activeDevice={activeDevice}
             rightPanel={rightPanel}
             onToggleRightPanel={(panel) => setRightPanel((prev) => (prev === panel ? "none" : panel))}
             onToggleShuffle={() => setShuffle((s) => !s)}
+            onCycleRepeat={cycleRepeat}
+            onSetSleepTimer={setSleepTimer}
+            onSleepTimerTriggered={() => {
+              setSleepTimer({ mode: "off" });
+              setSleepRemainingSec(null);
+              toast("Sleep timer paused playback", "info");
+            }}
             onIndexChange={setCurrentIndex}
             onOpenFullscreen={() => {
               if (current) setFullscreen(true);
@@ -456,10 +602,9 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
             upNext={upNext}
             progress={progress}
             duration={duration || current?.duration || 0}
-            onSelectSong={(s) => {
-              const idx = queue.findIndex((item) => item.id === s.id);
-              if (idx >= 0) setCurrentIndex(idx);
-            }}
+            onSelectUpNext={handleSelectUpNext}
+            onMoveQueueItem={handleMoveQueueItem}
+            onRemoveFromQueue={handleRemoveFromQueue}
             onSeek={(seconds) => window.dispatchEvent(new CustomEvent("oto:seek", { detail: seconds }))}
             onOpenFullscreen={() => {
               if (current) setFullscreen(true);
@@ -473,6 +618,10 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
         activeTab={mobileTab}
         song={current}
         playing={isPlayingCurrent}
+        devices={activeDevice.devices}
+        activeId={activeDevice.activeId}
+        deviceId={activeDevice.deviceId}
+        onTransferDevice={(id) => void activeDevice.transferTo(id)}
         onSelectTab={handleMobileTab}
         onOpenFullscreen={() => {
           if (current) setFullscreen(true);
@@ -489,20 +638,30 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           upNext={upNext}
           playing={isPlayingCurrent}
           shuffle={shuffle}
+          repeat={repeat}
+          sleepTimer={sleepTimer}
+          sleepRemainingSec={sleepRemainingSec}
+          devices={activeDevice.devices}
+          activeId={activeDevice.activeId}
+          deviceId={activeDevice.deviceId}
+          onTransferDevice={(id) => void activeDevice.transferTo(id)}
+          playlists={playlistMap}
+          onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
           progress={progress}
           duration={duration || current.duration || 0}
           volume={volume}
           onClose={() => setFullscreen(false)}
           onTogglePlay={() => window.dispatchEvent(new CustomEvent("oto:toggle"))}
           onToggleShuffle={() => setShuffle((s) => !s)}
+          onCycleRepeat={cycleRepeat}
+          onSetSleepTimer={setSleepTimer}
           onNext={() => window.dispatchEvent(new CustomEvent("oto:step", { detail: 1 }))}
           onPrev={() => window.dispatchEvent(new CustomEvent("oto:step", { detail: -1 }))}
           onSeek={(seconds) => window.dispatchEvent(new CustomEvent("oto:seek", { detail: seconds }))}
           onVolume={(vol) => window.dispatchEvent(new CustomEvent("oto:volume", { detail: vol }))}
-          onSelectSong={(s) => {
-            const idx = queue.findIndex((item) => item.id === s.id);
-            if (idx >= 0) setCurrentIndex(idx);
-          }}
+          onSelectUpNext={handleSelectUpNext}
+          onMoveQueueItem={handleMoveQueueItem}
+          onRemoveFromQueue={handleRemoveFromQueue}
         />
       )}
 
@@ -515,6 +674,16 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           danger
           onCancel={() => setDeleting(null)}
           onConfirm={() => void handleDelete(deleting)}
+        />
+      )}
+      {deletingPlaylist && (
+        <ConfirmModal
+          title="Delete playlist"
+          message={`Delete playlist “${deletingPlaylist}”? Your songs will remain in the library.`}
+          confirmLabel="Delete"
+          danger
+          onCancel={() => setDeletingPlaylist(null)}
+          onConfirm={() => void handleDeletePlaylist(deletingPlaylist)}
         />
       )}
 

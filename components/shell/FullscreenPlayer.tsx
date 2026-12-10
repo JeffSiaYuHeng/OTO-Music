@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
-import { fmtTime } from "@/lib/client";
+import { api, fmtTime } from "@/lib/client";
+import type { DeviceInfo } from "@/lib/use-active-device";
+import DevicePicker from "./DevicePicker";
+import type { RepeatMode, SleepTimerState } from "./PlayBar";
 
 interface LyricLine {
   time: number;
@@ -21,17 +24,30 @@ interface FullscreenPlayerProps {
   upNext: Song[];
   playing: boolean;
   shuffle: boolean;
+  repeat: RepeatMode;
+  sleepTimer: SleepTimerState;
+  sleepRemainingSec: number | null;
+  devices: DeviceInfo[];
+  activeId: string | null;
+  deviceId: string;
+  onTransferDevice: (id: string) => void;
   progress: number;
   duration: number;
   volume: number;
+  playlists?: Record<string, string[]>;
+  onAddToPlaylist?: (name: string, song: Song) => void;
   onClose: () => void;
   onTogglePlay: () => void;
   onToggleShuffle: () => void;
+  onCycleRepeat: () => void;
+  onSetSleepTimer: (timer: SleepTimerState) => void;
   onNext: () => void;
   onPrev: () => void;
   onSeek: (seconds: number) => void;
   onVolume: (v: number) => void;
-  onSelectSong: (song: Song) => void;
+  onSelectUpNext: (offset: number) => void;
+  onMoveQueueItem?: (offset: number, direction: -1 | 1) => void;
+  onRemoveFromQueue?: (offset: number) => void;
   starred?: boolean;
   onToggleStar?: () => void;
 }
@@ -41,17 +57,30 @@ export default function FullscreenPlayer({
   upNext,
   playing,
   shuffle,
+  repeat,
+  sleepTimer,
+  sleepRemainingSec,
+  devices,
+  activeId,
+  deviceId,
+  onTransferDevice,
   progress,
   duration,
   volume,
+  playlists: playlistsProp,
+  onAddToPlaylist,
   onClose,
   onTogglePlay,
   onToggleShuffle,
+  onCycleRepeat,
+  onSetSleepTimer,
   onNext,
   onPrev,
   onSeek,
   onVolume,
-  onSelectSong,
+  onSelectUpNext,
+  onMoveQueueItem,
+  onRemoveFromQueue,
   starred: starredProp,
   onToggleStar,
 }: FullscreenPlayerProps) {
@@ -64,7 +93,9 @@ export default function FullscreenPlayer({
   const [menuOpen, setMenuOpen] = useState(false);
   const [showCredits, setShowCredits] = useState(false);
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
-  const [playlists, setPlaylists] = useState<Record<string, string[]>>({});
+  const [showSleepPicker, setShowSleepPicker] = useState(false);
+  const [localPlaylists, setLocalPlaylists] = useState<Record<string, string[]>>({});
+  const playlists = playlistsProp ?? localPlaylists;
   const [localStarred, setLocalStarred] = useState(false);
   const starred = starredProp ?? localStarred;
   const toggleStar = () => {
@@ -93,12 +124,12 @@ export default function FullscreenPlayer({
   };
 
   const openPlaylistPicker = async () => {
+    setShowSleepPicker(false);
     setShowPlaylistPicker((v) => !v);
+    if (playlistsProp) return;
     try {
-      const res = await fetch("/api/playlists");
-      const json = await res.json();
-      if (json?.ok && json.data) setPlaylists(json.data);
-      else if (json && typeof json === "object" && !json.error) setPlaylists(json);
+      const data = await api<Record<string, string[]>>("/api/playlists");
+      setLocalPlaylists(data);
     } catch {
       // ignore
     }
@@ -110,16 +141,18 @@ export default function FullscreenPlayer({
       notify(`Already in ${name}`);
       return;
     }
+    if (onAddToPlaylist) {
+      onAddToPlaylist(name, song);
+      notify(`Added to ${name}`);
+      setShowPlaylistPicker(false);
+      setMenuOpen(false);
+      return;
+    }
     const nextMap = { ...playlists, [name]: [...existing, song.id] };
-    setPlaylists(nextMap);
+    setLocalPlaylists(nextMap);
     try {
-      const key = typeof window !== "undefined" ? localStorage.getItem("oto_access_key") || "" : "";
-      await fetch("/api/playlists", {
+      await api<Record<string, string[]>>("/api/playlists", {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...(key ? { "x-access-key": key } : {}),
-        },
         body: JSON.stringify(nextMap),
       });
       notify(`Added to ${name}`);
@@ -464,28 +497,76 @@ export default function FullscreenPlayer({
               </button>
             </div>
             <div className="no-scrollbar flex-1 overflow-y-auto pb-4">
-              <ul className="space-y-2" role="list">
-                {upNext.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      onClick={() => onSelectSong(item)}
-                      className="flex w-full items-center gap-3 rounded-xl bg-white/[0.08] p-2.5 text-left"
-                    >
-                      {item.coverUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={item.coverUrl} alt="" className="size-10 shrink-0 rounded-lg object-cover" />
+              {upNext.length === 0 ? (
+                <p className="py-10 text-center text-sm text-white/55">Nothing queued up next.</p>
+              ) : (
+                <ul className="space-y-2" role="list">
+                  {upNext.map((item, idx) => (
+                    <li key={`${item.id}-${idx}`} className="flex items-center gap-2 rounded-xl bg-white/[0.08] p-2">
+                      <button
+                        onClick={() => onSelectUpNext(idx)}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        {item.coverUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={item.coverUrl} alt="" className="size-10 shrink-0 rounded-lg object-cover" />
+                        ) : (
+                          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white/10 text-white/50">♪</span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-white">{item.title}</p>
+                          <p className="truncate text-xs text-white/65">{item.artist}</p>
+                        </div>
+                      </button>
+                      {(onMoveQueueItem || onRemoveFromQueue) ? (
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          {onMoveQueueItem && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => onMoveQueueItem(idx, -1)}
+                                aria-label={`Move ${item.title} up`}
+                                className="press grid size-7 place-items-center rounded-full text-white/70 hover:bg-white/12 hover:text-white disabled:opacity-25"
+                              >
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="18 15 12 9 6 15" />
+                                </svg>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === upNext.length - 1}
+                                onClick={() => onMoveQueueItem(idx, 1)}
+                                aria-label={`Move ${item.title} down`}
+                                className="press grid size-7 place-items-center rounded-full text-white/70 hover:bg-white/12 hover:text-white disabled:opacity-25"
+                              >
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="6 9 12 15 18 9" />
+                                </svg>
+                              </button>
+                            </>
+                          )}
+                          {onRemoveFromQueue && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveFromQueue(idx)}
+                              aria-label={`Remove ${item.title} from queue`}
+                              className="press grid size-7 place-items-center rounded-full text-white/65 hover:bg-white/12 hover:text-[var(--danger)]"
+                            >
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                                <line x1="18" y1="6" x2="6" y2="18" />
+                                <line x1="6" y1="6" x2="18" y2="18" />
+                              </svg>
+                            </button>
+                          )}
+                        </div>
                       ) : (
-                        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white/10 text-white/50">♪</span>
+                        <span className="t-caption-2 tabular pr-1 text-white/55">{fmtTime(item.duration)}</span>
                       )}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-white">{item.title}</p>
-                        <p className="truncate text-xs text-white/65">{item.artist}</p>
-                      </div>
-                      <span className="t-caption-2 tabular text-white/55">{fmtTime(item.duration)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
         )}
@@ -608,6 +689,35 @@ export default function FullscreenPlayer({
               </svg>
             </button>
             <button
+              onClick={onCycleRepeat}
+              aria-label={repeat === "one" ? "Repeat One" : repeat === "all" ? "Repeat All" : "Repeat Off"}
+              className={`press relative grid size-10 place-items-center rounded-full transition-colors ${
+                repeat !== "off" ? "bg-white/20 text-[var(--tint-text)]" : "text-white/75"
+              }`}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="17 1 21 5 17 9" />
+                <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                <polyline points="7 23 3 19 7 15" />
+                <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+              </svg>
+              {repeat === "one" && (
+                <span className="absolute right-1.5 top-1.5 grid size-3.5 place-items-center rounded-full bg-[var(--tint)] text-[8px] font-bold leading-none text-white">
+                  1
+                </span>
+              )}
+            </button>
+            {devices.length > 0 && (
+              <DevicePicker
+                devices={devices}
+                activeId={activeId}
+                deviceId={deviceId}
+                onTransfer={onTransferDevice}
+                iconOnly
+                align="center"
+              />
+            )}
+            <button
               onClick={() => setMobileMode((m) => (m === "queue" ? "artwork" : "queue"))}
               aria-label="Queue"
               className={`press grid size-10 place-items-center rounded-full transition-colors ${
@@ -691,23 +801,58 @@ export default function FullscreenPlayer({
             {showPlaylistPicker && (
               <div className="max-h-40 overflow-y-auto border-b border-white/12 bg-white/[0.04] px-3 py-2">
                 <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/55">Choose Playlist</p>
-                {Object.keys(playlists).length === 0 ? (
+                {Object.keys(playlists).filter((n) => n !== "Favourite Songs").length === 0 ? (
                   <p className="py-1 text-xs text-white/55">No playlists yet</p>
                 ) : (
                   <div className="space-y-1">
-                    {Object.keys(playlists).map((name) => (
-                      <button
-                        key={name}
-                        type="button"
-                        onClick={() => void addToPlaylist(name)}
-                        className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[13px] font-medium text-white hover:bg-white/10"
-                      >
-                        <span className="truncate">{name}</span>
-                        <span className="text-[11px] text-white/50">{playlists[name]?.length || 0}</span>
-                      </button>
-                    ))}
+                    {Object.keys(playlists)
+                      .filter((n) => n !== "Favourite Songs")
+                      .map((name) => (
+                        <button
+                          key={name}
+                          type="button"
+                          onClick={() => void addToPlaylist(name)}
+                          className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[13px] font-medium text-white hover:bg-white/10"
+                        >
+                          <span className="truncate">{name}</span>
+                          <span className="text-[11px] text-white/50">{playlists[name]?.length || 0}</span>
+                        </button>
+                      ))}
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* Inline Sleep Timer Picker */}
+            {showSleepPicker && (
+              <div className="border-b border-white/12 bg-white/[0.04] px-3 py-2">
+                <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/55">Sleep Timer</p>
+                <div className="grid grid-cols-2 gap-1">
+                  {[
+                    { label: "Off", active: sleepTimer.mode === "off", run: () => onSetSleepTimer({ mode: "off" }), msg: "Sleep timer off" },
+                    { label: "End of track", active: sleepTimer.mode === "track", run: () => onSetSleepTimer({ mode: "track" }), msg: "Sleep after track" },
+                    { label: "15 min", active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 15 * 60_000 }), msg: "Sleep in 15 min" },
+                    { label: "30 min", active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 30 * 60_000 }), msg: "Sleep in 30 min" },
+                    { label: "45 min", active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 45 * 60_000 }), msg: "Sleep in 45 min" },
+                    { label: "60 min", active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 60 * 60_000 }), msg: "Sleep in 60 min" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => {
+                        opt.run();
+                        notify(opt.msg);
+                        setShowSleepPicker(false);
+                        setMenuOpen(false);
+                      }}
+                      className={`rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium transition-colors ${
+                        opt.active ? "bg-white/20 text-white" : "text-white/80 hover:bg-white/10"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -725,6 +870,26 @@ export default function FullscreenPlayer({
                   <line x1="3" y1="18" x2="5" y2="18" />
                 </svg>
                 <span>Add to Playlist</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPlaylistPicker(false);
+                  setShowSleepPicker((v) => !v);
+                }}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/10"
+              >
+                <span className="flex items-center gap-3">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                  </svg>
+                  <span>Sleep Timer</span>
+                </span>
+                {sleepTimer.mode !== "off" && (
+                  <span className="tabular text-xs font-semibold text-[var(--tint-text)]">
+                    {sleepTimer.mode === "track" ? "End of track" : sleepRemainingSec !== null ? fmtTime(sleepRemainingSec) : "On"}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -917,12 +1082,27 @@ export default function FullscreenPlayer({
             )}
           </div>
 
-          <div className="mt-6">
-            <h2 className="truncate text-[20px] font-bold tracking-tight text-white">{song.title}</h2>
-            <p className="mt-0.5 truncate text-[15px] text-white/70">
-              {song.artist}
-              {song.album && song.album !== "Unknown Album" ? ` — ${song.album}` : ""}
-            </p>
+          <div className="mt-6 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate text-[20px] font-bold tracking-tight text-white">{song.title}</h2>
+              <p className="mt-0.5 truncate text-[15px] text-white/70">
+                {song.artist}
+                {song.album && song.album !== "Unknown Album" ? ` — ${song.album}` : ""}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={toggleStar}
+              aria-label={starred ? "Remove from Favourite Songs" : "Add to Favourite Songs"}
+              title={starred ? "Favourited" : "Favourite"}
+              className={`press grid size-9 shrink-0 place-items-center rounded-full transition-colors ${
+                starred ? "bg-white/20 text-[var(--tint-text)]" : "bg-white/10 text-white/80 hover:bg-white/15 hover:text-white"
+              }`}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill={starred ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+              </svg>
+            </button>
           </div>
 
           <div className="mt-5">
@@ -999,20 +1179,24 @@ export default function FullscreenPlayer({
               </svg>
             </button>
             <button
-              onClick={() => setRightTab((t) => (t === "lyrics" ? "queue" : "lyrics"))}
-              aria-label="Toggle queue"
-              className={`press grid size-9 place-items-center rounded-full hover:bg-white/10 ${
-                rightTab === "queue" ? "text-white" : "text-white/55 hover:text-white"
+              onClick={onCycleRepeat}
+              aria-label={repeat === "one" ? "Repeat One" : repeat === "all" ? "Repeat All" : "Repeat Off"}
+              title={repeat === "one" ? "Repeat One" : repeat === "all" ? "Repeat All" : "Repeat Off"}
+              className={`press relative grid size-9 place-items-center rounded-full hover:bg-white/10 ${
+                repeat !== "off" ? "text-[var(--tint-text)]" : "text-white/55 hover:text-white"
               }`}
             >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round">
-                <line x1="8" y1="6" x2="21" y2="6" />
-                <line x1="8" y1="12" x2="21" y2="12" />
-                <line x1="8" y1="18" x2="21" y2="18" />
-                <circle cx="4" cy="6" r="1" />
-                <circle cx="4" cy="12" r="1" />
-                <circle cx="4" cy="18" r="1" />
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="17 1 21 5 17 9" />
+                <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                <polyline points="7 23 3 19 7 15" />
+                <path d="M21 13v2a4 4 0 0 1-4 4H3" />
               </svg>
+              {repeat === "one" && (
+                <span className="absolute right-1 top-1 grid size-3.5 place-items-center rounded-full bg-[var(--tint)] text-[8px] font-bold leading-none text-white">
+                  1
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -1080,28 +1264,79 @@ export default function FullscreenPlayer({
           ) : (
             <div className="no-scrollbar flex-1 overflow-y-auto py-6">
               <h3 className="mb-4 text-sm font-semibold uppercase tracking-wider text-white/60">Up Next</h3>
-              <ul className="cascade space-y-2" role="list">
-                {upNext.map((item, idx) => (
-                  <li key={item.id} style={{ ["--i" as string]: Math.min(idx, 10) }}>
-                    <button
-                      onClick={() => onSelectSong(item)}
-                      className="flex w-full items-center gap-3 rounded-xl bg-white/[0.06] p-2.5 text-left transition-colors hover:bg-white/[0.14]"
+              {upNext.length === 0 ? (
+                <p className="py-12 text-center text-sm text-white/55">Nothing queued up next.</p>
+              ) : (
+                <ul className="cascade space-y-2" role="list">
+                  {upNext.map((item, idx) => (
+                    <li
+                      key={`${item.id}-${idx}`}
+                      style={{ ["--i" as string]: Math.min(idx, 10) }}
+                      className="group flex items-center gap-2 rounded-xl bg-white/[0.06] p-2 transition-colors hover:bg-white/[0.12]"
                     >
-                      {item.coverUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={item.coverUrl} alt="" className="size-11 shrink-0 rounded-lg object-cover" />
-                      ) : (
-                        <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-white/10 text-white/50">♪</span>
+                      <button
+                        onClick={() => onSelectUpNext(idx)}
+                        className="flex min-w-0 flex-1 items-center gap-3 p-0.5 text-left"
+                      >
+                        {item.coverUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={item.coverUrl} alt="" className="size-11 shrink-0 rounded-lg object-cover" />
+                        ) : (
+                          <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-white/10 text-white/50">♪</span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-white">{item.title}</p>
+                          <p className="truncate text-xs text-white/65">{item.artist}</p>
+                        </div>
+                      </button>
+                      {(onMoveQueueItem || onRemoveFromQueue) && (
+                        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                          {onMoveQueueItem && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => onMoveQueueItem(idx, -1)}
+                                aria-label={`Move ${item.title} up`}
+                                className="press grid size-7 place-items-center rounded-full text-white/75 hover:bg-white/15 hover:text-white disabled:opacity-25"
+                              >
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="18 15 12 9 6 15" />
+                                </svg>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === upNext.length - 1}
+                                onClick={() => onMoveQueueItem(idx, 1)}
+                                aria-label={`Move ${item.title} down`}
+                                className="press grid size-7 place-items-center rounded-full text-white/75 hover:bg-white/15 hover:text-white disabled:opacity-25"
+                              >
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="6 9 12 15 18 9" />
+                                </svg>
+                              </button>
+                            </>
+                          )}
+                          {onRemoveFromQueue && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveFromQueue(idx)}
+                              aria-label={`Remove ${item.title} from queue`}
+                              className="press grid size-7 place-items-center rounded-full text-white/70 hover:bg-white/15 hover:text-[var(--danger)]"
+                            >
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                                <line x1="18" y1="6" x2="6" y2="18" />
+                                <line x1="6" y1="6" x2="18" y2="18" />
+                              </svg>
+                            </button>
+                          )}
+                        </div>
                       )}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-white">{item.title}</p>
-                        <p className="truncate text-xs text-white/65">{item.artist}</p>
-                      </div>
-                      <span className="t-caption-2 tabular text-white/55">{fmtTime(item.duration)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                      <span className="t-caption-2 tabular pr-1 text-white/55">{fmtTime(item.duration)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
         </div>
@@ -1109,6 +1344,14 @@ export default function FullscreenPlayer({
 
       <div className="relative z-10 hidden justify-end px-6 pb-5 md:flex">
         <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/30 p-1 backdrop-blur-2xl">
+          {devices.length > 1 && (
+            <DevicePicker
+              devices={devices}
+              activeId={activeId}
+              deviceId={deviceId}
+              onTransfer={onTransferDevice}
+            />
+          )}
           <button
             onClick={() => setRightTab("lyrics")}
             aria-label="Lyrics"
