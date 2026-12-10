@@ -17,6 +17,7 @@
  * Env:
  *   OTO_BASE_URL    server base, default http://127.0.0.1:3400
  *   OTO_SETTINGS    path to .settings.json for the token
+ *   OTO_PROFILE_DIR browser profile dir, kept so the device id and name survive
  *   OTO_DEVICE_NAME label shown in the device picker
  *   OTO_VOLUME      initial volume 0..1, default 0.5
  *   OTO_AUTOPLAY    "1" to start playing the first track on launch
@@ -24,10 +25,13 @@
  */
 import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 const BASE = process.env.OTO_BASE_URL ?? 'http://127.0.0.1:3400';
 const SETTINGS = process.env.OTO_SETTINGS ?? '/home/jsyh/OTO-Music/.settings.json';
+const PROFILE_DIR =
+  process.env.OTO_PROFILE_DIR ?? path.join(os.homedir(), '.local/share/oto-host-player');
 const NAME = process.env.OTO_DEVICE_NAME ?? 'OTO Host';
 const VOLUME = Number(process.env.OTO_VOLUME ?? '0.5');
 const AUTOPLAY = process.env.OTO_AUTOPLAY === '1';
@@ -48,8 +52,17 @@ if (!token) {
   process.exit(1);
 }
 
-const browser = await chromium.launch({
+/**
+ * A persistent profile, not a throwaway one.
+ *
+ * Device identity lives in this profile's localStorage. With a fresh profile
+ * per start the host reappeared as a new device on every restart, so the picker
+ * filled with stale entries and nobody could recognise the machine with the
+ * speakers.
+ */
+const browser = await chromium.launchPersistentContext(PROFILE_DIR, {
   headless: false,
+  viewport: { width: 1024, height: 700 },
   args: [
     '--autoplay-policy=no-user-gesture-required',
     '--no-sandbox',
@@ -61,8 +74,7 @@ const browser = await chromium.launch({
   ],
 });
 
-const ctx = await browser.newContext({ viewport: { width: 1024, height: 700 } });
-const page = await ctx.newPage();
+const page = browser.pages()[0] ?? (await browser.newPage());
 
 let stopping = false;
 const shutdown = async () => {
@@ -75,8 +87,41 @@ const shutdown = async () => {
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
-await page.goto(BASE, { waitUntil: 'networkidle' });
+/**
+ * Wait for the document, not for network idle.
+ *
+ * The app holds an EventSource open for the whole session, so the connection
+ * never goes idle and `networkidle` timed out after 30s — which killed the
+ * service on most restarts and left the host missing from the picker.
+ *
+ * Retried as well: on boot the API can still be compiling its first request, and
+ * a single 30s timeout should not cost the speaker machine its player role.
+ */
+async function open(retries = 5) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      return;
+    } catch (e) {
+      if (attempt >= retries) throw e;
+      log(`open failed (${attempt}/${retries}): ${e.message.split('\n')[0]}`);
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+}
+
+await open();
 await page.waitForTimeout(2000);
+
+// The picker labels a device from localStorage, not from the server profile, so
+// the configured name has to be in place before the app registers itself.
+await page.evaluate((n) => {
+  try {
+    localStorage.setItem('oto.deviceName', n);
+  } catch {
+    /* storage blocked; the default name is still usable */
+  }
+}, NAME);
 
 // Sign in through the profile API so the browser is remembered and every
 // subsequent request is authenticated by its cookie.
@@ -90,7 +135,7 @@ const signIn = await page.evaluate(async ([t, n]) => {
 }, [token, NAME]);
 log('sign-in:', signIn);
 
-await page.reload({ waitUntil: 'networkidle' });
+await page.reload({ waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(2500);
 
 await page.evaluate(async (n) => {
