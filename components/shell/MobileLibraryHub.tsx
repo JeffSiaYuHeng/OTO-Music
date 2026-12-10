@@ -7,6 +7,7 @@ import type { LibraryView } from "./Sidebar";
 interface MobileLibraryHubProps {
   songs: Song[];
   playlists: string[];
+  favoriteCount?: number;
   currentId?: string;
   playing: boolean;
   onSelectView: (view: LibraryView) => void;
@@ -18,6 +19,7 @@ interface MobileLibraryHubProps {
 export default function MobileLibraryHub({
   songs,
   playlists,
+  favoriteCount = 0,
   currentId,
   playing,
   onSelectView,
@@ -118,6 +120,21 @@ export default function MobileLibraryHub({
 
         {/* Apple Music Grouped Library Rows */}
         <div className="mt-4 divide-y divide-[var(--sep)] border-y border-[var(--sep)]">
+          <button
+            type="button"
+            onClick={() => onSelectPlaylist("Favourite Songs")}
+            className="press flex w-full items-center gap-3.5 py-3 text-left"
+          >
+            <svg className="size-5 text-[var(--tint)]" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+            </svg>
+            <span className="flex-1 text-[16px] font-medium text-label">Favourite Songs</span>
+            <span className="text-xs text-label-3">{favoriteCount}</span>
+            <svg className="size-4 text-label-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </button>
+
           <button
             type="button"
             onClick={() => setShowPlaylists((v) => !v)}

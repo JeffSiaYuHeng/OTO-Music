@@ -41,7 +41,9 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const [songs, setSongs] = useState<Song[]>(initialSongs);
   const [syncedAt, setSyncedAt] = useState(generatedAt);
   const [view, setView] = useState<LibraryView>("home");
+  const FAV_PLAYLIST = "Favourite Songs";
   const [playlistMap, setPlaylistMap] = useState<Record<string, string[]>>(playlists);
+  const favoriteIds = useMemo(() => new Set(playlistMap[FAV_PLAYLIST] ?? []), [playlistMap]);
   const [playlist, setPlaylist] = useState<string | null>(null);
   const [customQueue, setCustomQueue] = useState<Song[] | null>(null);
   const [tasks, setTasks] = useState<DownloadTask[]>([]);
@@ -239,6 +241,14 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     await savePlaylists(next, `Added to “${plName}”`);
   }
 
+  async function handleToggleFavorite(song: Song) {
+    const existing = playlistMap[FAV_PLAYLIST] ?? [];
+    const exists = existing.includes(song.id);
+    const updated = exists ? existing.filter((id) => id !== song.id) : [song.id, ...existing];
+    const next = { ...playlistMap, [FAV_PLAYLIST]: updated };
+    await savePlaylists(next, exists ? "Removed from Favourite Songs" : "Added to Favourite Songs");
+  }
+
   async function handleDelete(song: Song) {
     try {
       await api("/api/delete", { method: "POST", body: JSON.stringify({ filename: `${song.id}.mp3` }) });
@@ -354,7 +364,8 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           ) : view === "library" && !playlist ? (
             <MobileLibraryHub
               songs={songs}
-              playlists={Object.keys(playlistMap)}
+              playlists={Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST)}
+              favoriteCount={favoriteIds.size}
               currentId={current?.id}
               playing={isPlayingCurrent}
               onSelectView={(v) => {
@@ -389,6 +400,10 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onEdit={setEditing}
               onDelete={setDeleting}
               onEnrich={(s) => void handleEnrich(s)}
+              playlistNames={Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST)}
+              onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
+              favoriteIds={favoriteIds}
+              onToggleFavorite={(s) => void handleToggleFavorite(s)}
               onClearPlaylist={() => setOpenGroup(null)}
             />
           ) : (view === "albums" || view === "artists") && !playlist ? (
@@ -408,6 +423,10 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onEdit={setEditing}
               onDelete={setDeleting}
               onEnrich={(s) => void handleEnrich(s)}
+              playlistNames={Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST)}
+              onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
+              favoriteIds={favoriteIds}
+              onToggleFavorite={(s) => void handleToggleFavorite(s)}
               onClearPlaylist={() => {
                 setPlaylist(null);
                 setOpenGroup(null);
@@ -465,6 +484,8 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       {fullscreen && current && (
         <FullscreenPlayer
           song={current}
+          starred={favoriteIds.has(current.id)}
+          onToggleStar={() => void handleToggleFavorite(current)}
           upNext={upNext}
           playing={isPlayingCurrent}
           shuffle={shuffle}

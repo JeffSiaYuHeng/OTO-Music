@@ -20,6 +20,8 @@ interface TrackListProps {
   onClearPlaylist: () => void;
   playlistNames?: string[];
   onAddToPlaylist?: (playlistName: string, song: Song) => void;
+  favoriteIds?: Set<string>;
+  onToggleFavorite?: (song: Song) => void;
 }
 
 /**
@@ -40,6 +42,8 @@ export default function TrackList({
   onClearPlaylist,
   playlistNames = [],
   onAddToPlaylist,
+  favoriteIds,
+  onToggleFavorite,
 }: TrackListProps) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('default');
@@ -298,8 +302,13 @@ export default function TrackList({
                           </span>
                         )}
                         <span className="min-w-0">
-                          <span className={`t-subheadline block truncate ${active ? 'text-accent-text' : 'text-label'}`}>
-                            {song.title}
+                          <span className={`t-subheadline flex items-center gap-1.5 truncate ${active ? 'text-accent-text' : 'text-label'}`}>
+                            <span className="truncate">{song.title}</span>
+                            {favoriteIds?.has(song.id) && (
+                              <svg className="size-3 shrink-0 text-[var(--tint-text)]" viewBox="0 0 24 24" fill="currentColor" aria-label="Favourited">
+                                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                              </svg>
+                            )}
                           </span>
                           <span className="t-caption block truncate text-label-3">
                             {song.artist}
@@ -324,7 +333,7 @@ export default function TrackList({
                           }}
                           aria-label={`Actions for ${song.title}`}
                           aria-expanded={menuFor === song.id}
-                          className="press rounded-[var(--r-xs)] px-1 text-label-3 opacity-0 transition-opacity duration-[var(--dur-fast)] hover:text-label group-hover:opacity-100 group-focus-within:opacity-100"
+                          className="press rounded-[var(--r-xs)] px-1 text-label-3 opacity-70 transition-opacity duration-[var(--dur-fast)] hover:text-label md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
                         >
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
                         </button>
@@ -337,6 +346,14 @@ export default function TrackList({
                         className="oto-glass absolute right-6 top-full z-20 w-48 overflow-hidden rounded-[var(--r-md)] py-1"
                       >
                         {[
+                          ...(onToggleFavorite
+                            ? [
+                                {
+                                  label: favoriteIds?.has(song.id) ? 'Remove from Favourites' : 'Favourite',
+                                  run: () => onToggleFavorite(song),
+                                },
+                              ]
+                            : []),
                           { label: 'Enrich metadata', run: () => onEnrich(song) },
                           { label: 'Edit tags', run: () => onEdit(song) },
                         ].map((item) => (

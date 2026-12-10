@@ -32,6 +32,8 @@ interface FullscreenPlayerProps {
   onSeek: (seconds: number) => void;
   onVolume: (v: number) => void;
   onSelectSong: (song: Song) => void;
+  starred?: boolean;
+  onToggleStar?: () => void;
 }
 
 export default function FullscreenPlayer({
@@ -50,6 +52,8 @@ export default function FullscreenPlayer({
   onSeek,
   onVolume,
   onSelectSong,
+  starred: starredProp,
+  onToggleStar,
 }: FullscreenPlayerProps) {
   const [rightTab, setRightTab] = useState<"lyrics" | "queue">("lyrics");
   const [mobileMode, setMobileMode] = useState<"artwork" | "lyrics" | "queue">("artwork");
@@ -61,7 +65,17 @@ export default function FullscreenPlayer({
   const [showCredits, setShowCredits] = useState(false);
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
   const [playlists, setPlaylists] = useState<Record<string, string[]>>({});
-  const [starred, setStarred] = useState(false);
+  const [localStarred, setLocalStarred] = useState(false);
+  const starred = starredProp ?? localStarred;
+  const toggleStar = () => {
+    if (onToggleStar) {
+      onToggleStar();
+      notify(!starred ? "Added to Favourite Songs" : "Removed from Favourite Songs");
+    } else {
+      setLocalStarred((v) => !v);
+      notify(!starred ? "Favorited" : "Removed favorite");
+    }
+  };
   const [menuNotice, setMenuNotice] = useState<string | null>(null);
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const mobileActiveLineRef = useRef<HTMLButtonElement | null>(null);
@@ -301,8 +315,7 @@ export default function FullscreenPlayer({
                 <button
                   type="button"
                   onClick={() => {
-                    setStarred((v) => !v);
-                    notify(!starred ? "Favorited" : "Removed favorite");
+                    toggleStar();
                   }}
                   aria-label="Favorite"
                   className="press grid size-8 place-items-center rounded-full bg-white/12 text-white"
@@ -357,8 +370,7 @@ export default function FullscreenPlayer({
                 <button
                   type="button"
                   onClick={() => {
-                    setStarred((v) => !v);
-                    notify(!starred ? "Favorited" : "Removed favorite");
+                    toggleStar();
                   }}
                   aria-label="Favorite"
                   className="press grid size-8 place-items-center rounded-full bg-white/12 text-white"
@@ -647,8 +659,7 @@ export default function FullscreenPlayer({
               <button
                 type="button"
                 onClick={() => {
-                  setStarred((v) => !v);
-                  notify(!starred ? "Favorited" : "Removed favorite");
+                  toggleStar();
                   setMenuOpen(false);
                 }}
                 className="press flex flex-col items-center gap-1 py-1 text-[11px] font-medium text-white/90"
