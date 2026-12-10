@@ -1,0 +1,38 @@
+[Unit]
+Description=OTO Music host player (browser that produces the audio)
+Documentation=https://github.com/JeffSiaYuHeng/OTO-Music
+# The player is useless before the API is up.
+After=oto-music.service
+Requires=oto-music.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/jsyh/OTO-Music
+
+# Headed Chromium needs the X display; the music server runs headless today.
+Environment=DISPLAY=:0
+Environment=NODE_ENV=production
+Environment=OTO_BASE_URL=http://127.0.0.1:3400
+Environment=OTO_SETTINGS=/home/jsyh/OTO-Music/.settings.json
+Environment="OTO_DEVICE_NAME=OTO Host"
+Environment=OTO_VOLUME=0.5
+Environment=OTO_AUTOPLAY=1
+Environment=PATH=/home/jsyh/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+
+ExecStart=/usr/bin/node scripts/host-player.mjs
+Restart=always
+RestartSec=5
+
+# A browser needs a little time to release its socket before a restart.
+TimeoutStopSec=15
+KillSignal=SIGTERM
+KillMode=mixed
+
+NoNewPrivileges=true
+PrivateTmp=true
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target
