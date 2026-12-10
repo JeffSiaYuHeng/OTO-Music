@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "OTO Music \u2014 self-hosted music node: search, download, tag, stream.",
+  "description": "OTO Music — self-hosted music node: search, download, tag, stream.",
   "scripts": {
     "dev": "next dev -p 3400",
     "build": "next build",
@@ -20,17 +20,18 @@
     "react-dom": "^19.1.1"
   },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.3.1",
     "@tailwindcss/postcss": "^4.1.13",
     "@types/node": "^22.18.1",
     "@types/react": "^19.1.12",
     "@types/react-dom": "^19.1.9",
+    "eslint": "^9.37.0",
+    "eslint-config-next": "^15.5.4",
+    "playwright": "^1.65.2",
     "postcss": "^8.5.6",
     "tailwindcss": "^4.1.13",
     "tsx": "^4.20.5",
-    "typescript": "^5.9.2",
-    "eslint": "^9.37.0",
-    "eslint-config-next": "^15.5.4",
-    "@eslint/eslintrc": "^3.3.1"
+    "typescript": "^5.9.2"
   },
   "engines": {
     "node": ">=20"
