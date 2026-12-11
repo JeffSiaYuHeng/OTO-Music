@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
-import { api, fmtTime, getAccessKey } from "@/lib/client";
+import { api, fmtTime, getAccessKey, thumbUrl } from "@/lib/client";
 import { useLanguage } from "@/lib/i18n";
 import { useOffline } from "@/lib/offline";
 import { usePlaybackClock } from "@/lib/playback-clock";
@@ -123,9 +123,9 @@ export default function FullscreenPlayer({
   const [menuNotice, setMenuNotice] = useState<string | null>(null);
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const mobileActiveLineRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const mobileSheetRef = useRef<HTMLDivElement | null>(null);
   const [entered, setEntered] = useState(false);
-  const [dragY, setDragY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [dismissingByDrag, setDismissingByDrag] = useState(false);
   const suppressHandleClickRef = useRef(false);
@@ -364,7 +364,7 @@ export default function FullscreenPlayer({
 
     if (!wasLocked) {
       setIsDragging(false);
-      setDragY(0);
+      if (dialogRef.current) dialogRef.current.style.transform = "";
       return;
     }
 
@@ -378,11 +378,13 @@ export default function FullscreenPlayer({
       setMenuOpen(false);
       setIsDragging(false);
       setDismissingByDrag(true);
-      setDragY(window.innerHeight);
+      if (dialogRef.current) {
+        dialogRef.current.style.transform = `translate3d(0, ${window.innerHeight}px, 0)`;
+      }
       setTimeout(() => onClose(), 220);
     } else {
       setIsDragging(false);
-      setDragY(0);
+      if (dialogRef.current) dialogRef.current.style.transform = "";
     }
   }, [onClose]);
 
@@ -464,7 +466,9 @@ export default function FullscreenPlayer({
         e.preventDefault();
         const clamped = Math.max(0, dy);
         d.lastDy = clamped;
-        setDragY(clamped);
+        if (dialogRef.current) {
+          dialogRef.current.style.transform = `translate3d(0, ${clamped}px, 0)`;
+        }
       }
     };
 
@@ -510,7 +514,9 @@ export default function FullscreenPlayer({
     if (d.locked) {
       const clamped = Math.max(0, dy);
       d.lastDy = clamped;
-      setDragY(clamped);
+      if (dialogRef.current) {
+        dialogRef.current.style.transform = `translate3d(0, ${clamped}px, 0)`;
+      }
     }
   };
 
@@ -521,6 +527,7 @@ export default function FullscreenPlayer({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={`Fullscreen player: ${song.title}`}
@@ -528,10 +535,9 @@ export default function FullscreenPlayer({
       style={{
         animation: closing
           ? "oto-fs-out 230ms var(--ease-standard) forwards"
-          : entered || isDragging || dragY > 0 || dismissingByDrag
+          : entered || isDragging || dismissingByDrag
             ? "none"
-            : "oto-fs-in 340ms var(--ease-enter) both",
-        transform: isDragging || dragY > 0 || dismissingByDrag ? `translate3d(0, ${dragY}px, 0)` : undefined,
+            : "oto-fs-in 320ms var(--ease-enter) both",
         transition: isDragging
           ? "none"
           : dismissingByDrag
@@ -539,33 +545,38 @@ export default function FullscreenPlayer({
             : entered
               ? "transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 280ms ease"
               : undefined,
-        borderRadius: isDragging || dragY > 0 || dismissingByDrag ? "24px 24px 0 0" : undefined,
+        borderRadius: isDragging || dismissingByDrag ? "24px 24px 0 0" : undefined,
         overscrollBehavior: "contain",
         willChange: isDragging || dismissingByDrag ? "transform" : undefined,
       }}
     >
-      {/* Living Multi-Layer Ambient Color Mesh from Album Art */}
+      {/* Living Multi-Layer Ambient Color Mesh — 1/3 resolution GPU-upscaled texture (95% less fragment fill-rate) */}
       {song.coverUrl ? (
-        <div key={song.id} className="pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-700">
-          {/* Primary cover color wash */}
+        <div key={song.id} className="pointer-events-none absolute inset-0 overflow-hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={song.coverUrl}
+            src={thumbUrl(song.coverUrl, 160)}
             alt=""
             aria-hidden
-            className="absolute inset-0 h-full w-full object-cover opacity-90 blur-[100px] saturate-[2.1] brightness-[0.68]"
-            style={{ animation: "oto-ambient-drift-a 24s ease-in-out infinite alternate" }}
+            decoding="async"
+            className="absolute left-1/3 top-1/3 h-1/3 w-1/3 object-cover opacity-90 blur-[26px] saturate-[2.05] brightness-[0.68] will-change-transform"
+            style={{
+              animation: "oto-ambient-drift-a 26s ease-in-out infinite alternate",
+              animationPlayState: isDragging ? "paused" : "running",
+            }}
           />
-          {/* Secondary rotated cover layer for Apple Music multi-hue mesh */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={song.coverUrl}
+            src={thumbUrl(song.coverUrl, 160)}
             alt=""
             aria-hidden
-            className="absolute inset-0 h-full w-full object-cover opacity-55 blur-[120px] saturate-[2.1] brightness-[0.58]"
-            style={{ animation: "oto-ambient-drift-b 30s ease-in-out infinite alternate" }}
+            decoding="async"
+            className="absolute left-1/3 top-1/3 h-1/3 w-1/3 object-cover opacity-55 blur-[32px] saturate-[2.05] brightness-[0.58] will-change-transform"
+            style={{
+              animation: "oto-ambient-drift-b 32s ease-in-out infinite alternate",
+              animationPlayState: isDragging ? "paused" : "running",
+            }}
           />
-          {/* Subtle readability vignette so white lyrics stay crisp on bright covers */}
           <div
             aria-hidden
             className="absolute inset-0"
@@ -633,7 +644,7 @@ export default function FullscreenPlayer({
             >
               {song.coverUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={song.coverUrl} alt={`${song.album} cover`} className="h-full w-full object-cover" />
+                <img src={thumbUrl(song.coverUrl, 320)} alt={`${song.album} cover`} decoding="async" className="h-full w-full object-cover" />
               ) : (
                 <div className="grid h-full w-full place-items-center text-6xl text-white/40">♪</div>
               )}
@@ -690,7 +701,7 @@ export default function FullscreenPlayer({
               >
                 {song.coverUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={song.coverUrl} alt="" className="size-12 shrink-0 rounded-[10px] object-cover shadow-md" />
+                  <img src={thumbUrl(song.coverUrl, 160)} alt="" decoding="async" className="size-12 shrink-0 rounded-[10px] object-cover shadow-md" />
                 ) : (
                   <span className="grid size-12 shrink-0 place-items-center rounded-[10px] bg-white/10 text-white/60">♪</span>
                 )}
@@ -1462,8 +1473,8 @@ export default function FullscreenPlayer({
             >
               <div className={`w-full overflow-hidden rounded-full bg-white/25 transition-all duration-150 ease-out ${scrubbing ? "h-[8px]" : "h-[5px] group-hover:h-[7px]"}`}>
                 <div
-                  className={`h-full rounded-full bg-white/95 ${scrubbing ? "" : "transition-[width] duration-150 ease-out"}`}
-                  style={{ width: `${pct}%` }}
+                  className={`h-full w-full origin-left rounded-full bg-white/95 will-change-transform ${scrubbing ? "" : "transition-transform duration-150 ease-out"}`}
+                  style={{ transform: `scaleX(${pct / 100})` }}
                 />
               </div>
             </div>

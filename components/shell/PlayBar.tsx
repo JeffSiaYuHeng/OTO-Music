@@ -997,7 +997,10 @@ export default function PlayBar({
           </button>
           {song && pct > 0 && (
             <span aria-hidden className="pointer-events-none absolute inset-x-4 bottom-[2px] h-[2px] overflow-hidden rounded-full bg-white/15">
-              <span className="block h-full rounded-full bg-white/90" style={{ width: `${pct}%` }} />
+              <span
+                className="block h-full w-full origin-left rounded-full bg-white/90 will-change-transform"
+                style={{ transform: `scaleX(${pct / 100})` }}
+              />
             </span>
           )}
         </div>
@@ -1211,7 +1214,10 @@ export default function PlayBar({
                   scrubActive ? "h-[7px]" : "h-[2.5px]"
                 }`}
               >
-                <div className="h-full rounded-full bg-white" style={{ width: `${pct}%` }} />
+                <div
+                  className="h-full w-full origin-left rounded-full bg-white will-change-transform"
+                  style={{ transform: `scaleX(${pct / 100})` }}
+                />
               </div>
             </div>
           </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { api, thumbUrl } from "@/lib/client";
 import { previewController } from "@/lib/preview-player";
 import { useLanguage } from "@/lib/i18n";
@@ -188,7 +188,8 @@ function SearchView({
   const albumByKey = useMemo(() => new Map(albums.map((a) => [a.key, a])), [albums]);
   const artistByKey = useMemo(() => new Map(artists.map((a) => [a.key, a])), [artists]);
 
-  const trimmed = query.trim();
+  const deferredQuery = useDeferredValue(query);
+  const trimmed = deferredQuery.trim();
 
   // Library instant search with relevance ranking
   const libraryMatches = useMemo(() => {

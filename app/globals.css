@@ -45,6 +45,18 @@
     letter-spacing: var(--tracking-body);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"],
+  [role="tab"],
+  [role="slider"] {
+    touch-action: manipulation;
   }
 
   /* Runtime numbers must not jitter as they tick. */
@@ -211,13 +223,13 @@
 }
 
 @keyframes oto-ambient-drift-a {
-  0%   { transform: scale(1.38) translate3d(-4%, -3%, 0) rotate(0deg); }
-  100% { transform: scale(1.48) translate3d(5%, 4%, 0) rotate(8deg); }
+  0%   { transform: scale3d(4.2, 4.2, 1) translate3d(-4%, -3%, 0) rotate(0deg); }
+  100% { transform: scale3d(4.5, 4.5, 1) translate3d(5%, 4%, 0) rotate(8deg); }
 }
 
 @keyframes oto-ambient-drift-b {
-  0%   { transform: scale(1.55) translate3d(6%, 5%, 0) rotate(172deg); }
-  100% { transform: scale(1.42) translate3d(-5%, -4%, 0) rotate(188deg); }
+  0%   { transform: scale3d(4.6, 4.6, 1) translate3d(6%, 5%, 0) rotate(172deg); }
+  100% { transform: scale3d(4.2, 4.2, 1) translate3d(-5%, -4%, 0) rotate(188deg); }
 }
 
 @keyframes oto-menu-in {

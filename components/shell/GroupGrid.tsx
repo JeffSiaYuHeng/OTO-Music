@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useMemo, useState } from 'react';
+import { memo, useDeferredValue, useMemo, useState } from 'react';
 import { thumbUrl } from '@/lib/client';
 import { useLanguage } from '@/lib/i18n';
 import type { Song } from '../types';
@@ -22,11 +22,12 @@ interface GroupGridProps {
 function GroupGrid({ songs, mode, onOpenGroup, onBack }: GroupGridProps) {
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
 
   const groups = useMemo(() => {
     const all = mode === 'albums' ? groupByAlbum(songs) : groupByArtist(songs);
-    return filterGroups(all, query);
-  }, [songs, mode, query]);
+    return filterGroups(all, deferredQuery);
+  }, [songs, mode, deferredQuery]);
 
   return (
     <div className="flex h-full flex-col overflow-hidden">

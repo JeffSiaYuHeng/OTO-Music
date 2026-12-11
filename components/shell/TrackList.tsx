@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
 import { fmtTime, thumbUrl } from "@/lib/client";
 import { useLanguage } from "@/lib/i18n";
@@ -204,8 +204,10 @@ function TrackList({
     };
   }, [sortOpen, headerMenuOpen]);
 
+  const deferredQuery = useDeferredValue(query);
+
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = deferredQuery.trim().toLowerCase();
     const rows = needle
       ? songs.filter((s) => `${s.title} ${s.artist} ${s.album}`.toLowerCase().includes(needle))
       : [...songs];
@@ -236,7 +238,7 @@ function TrackList({
         break;
     }
     return rows;
-  }, [songs, query, sort, view]);
+  }, [songs, deferredQuery, sort, view]);
 
   const heading =
     playlist === "Favourite Songs"
@@ -724,7 +726,11 @@ function TrackList({
                     const unavailableOffline = !isOnline && !isCached;
 
                     return (
-                      <li key={song.id} className={`group relative h-[62px] ${unavailableOffline ? "opacity-40" : ""}`}>
+                      <li
+                        key={song.id}
+                        style={{ contain: "layout style paint" }}
+                        className={`group relative h-[62px] ${unavailableOffline ? "opacity-40" : ""}`}
+                      >
                         <div
                           className={`flex h-full items-center pr-3 transition-colors duration-[var(--dur-fast)] md:pr-5 ${
                             active

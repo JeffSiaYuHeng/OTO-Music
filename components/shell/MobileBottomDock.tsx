@@ -23,25 +23,26 @@ interface MobileBottomDockProps {
   onOpenFullscreen: () => void;
   onTogglePlay: () => void;
   onNext: () => void;
+  onPrev?: () => void;
 }
 
 /**
  * Isolated clock subscriber so 4Hz playback progress updates never re-render
- * the entire MobileBottomDock tree.
+ * the entire MobileBottomDock tree. Uses GPU scaleX instead of layout width.
  */
 function MiniProgressLine({ fallbackDuration }: { fallbackDuration: number }) {
   const { progress, duration } = usePlaybackClock();
   const dur = duration || fallbackDuration || 0;
-  const pct = dur > 0 ? Math.min(100, Math.max(0, (progress / dur) * 100)) : 0;
-  if (pct <= 0) return null;
+  const ratio = dur > 0 ? Math.min(1, Math.max(0, progress / dur)) : 0;
+  if (ratio <= 0) return null;
   return (
     <span
       aria-hidden
       className="pointer-events-none absolute inset-x-4 bottom-[2px] h-[2px] overflow-hidden rounded-full bg-white/12"
     >
       <span
-        className="block h-full rounded-full bg-[var(--tint-text)]/85 transition-[width] duration-300 ease-linear"
-        style={{ width: `${pct}%` }}
+        className="block h-full w-full origin-left rounded-full bg-[var(--tint-text)]/85 transition-transform duration-300 ease-linear will-change-transform"
+        style={{ transform: `scaleX(${ratio})` }}
       />
     </span>
   );
@@ -66,11 +67,89 @@ function MobileBottomDock({
   onOpenFullscreen,
   onTogglePlay,
   onNext,
+  onPrev,
 }: MobileBottomDockProps) {
   const { t } = useLanguage();
   const [collapsed, setCollapsed] = useState(false);
   const lastScrollTopRef = useRef<WeakMap<EventTarget, number>>(new WeakMap());
   const accumDeltaRef = useRef(0);
+  const swipeRef = useRef<{
+    startX: number;
+    startY: number;
+    dx: number;
+    locked: boolean;
+    active: boolean;
+    suppressedClick: boolean;
+    el: HTMLElement | null;
+  }>({
+    startX: 0,
+    startY: 0,
+    dx: 0,
+    locked: false,
+    active: false,
+    suppressedClick: false,
+    el: null,
+  });
+
+  const onPillTouchStart = (e: React.TouchEvent<HTMLButtonElement>) => {
+    if (e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const el = e.currentTarget;
+    el.style.transition = "none";
+    swipeRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      dx: 0,
+      locked: false,
+      active: true,
+      suppressedClick: false,
+      el,
+    };
+  };
+
+  const onPillTouchMove = (e: React.TouchEvent<HTMLButtonElement>) => {
+    const s = swipeRef.current;
+    if (!s.active || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const dx = touch.clientX - s.startX;
+    const dy = touch.clientY - s.startY;
+    if (!s.locked) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+        s.active = false;
+        return;
+      }
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        s.locked = true;
+      } else {
+        return;
+      }
+    }
+    s.dx = dx;
+    if (s.el) {
+      s.el.style.transform = `translate3d(${Math.max(-44, Math.min(44, dx * 0.48))}px, 0, 0)`;
+    }
+  };
+
+  const onPillTouchEnd = () => {
+    const s = swipeRef.current;
+    if (!s.active) return;
+    s.active = false;
+    if (s.el) {
+      s.el.style.transition = "transform 260ms cubic-bezier(0.32, 0.72, 0, 1)";
+      s.el.style.transform = "";
+    }
+    if (s.locked) {
+      s.suppressedClick = true;
+      window.setTimeout(() => {
+        swipeRef.current.suppressedClick = false;
+      }, 120);
+      if (s.dx < -44) {
+        onNext();
+      } else if (s.dx > 44) {
+        onPrev?.();
+      }
+    }
+  };
 
   // Expand automatically when switching tabs
   useEffect(() => {
@@ -203,8 +282,14 @@ function MobileBottomDock({
           <div className="oto-glass relative flex h-[52px] min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-full pl-2 pr-2.5">
             <button
               type="button"
-              onClick={onOpenFullscreen}
-              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              onTouchStart={onPillTouchStart}
+              onTouchMove={onPillTouchMove}
+              onTouchEnd={onPillTouchEnd}
+              onTouchCancel={onPillTouchEnd}
+              onClick={() => {
+                if (!swipeRef.current.suppressedClick) onOpenFullscreen();
+              }}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left will-change-transform"
             >
               {song.coverUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -275,8 +360,14 @@ function MobileBottomDock({
           <div className="oto-glass pointer-events-auto relative flex h-[54px] items-center gap-2.5 overflow-hidden rounded-full pl-2.5 pr-3">
             <button
               type="button"
-              onClick={onOpenFullscreen}
-              className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+              onTouchStart={onPillTouchStart}
+              onTouchMove={onPillTouchMove}
+              onTouchEnd={onPillTouchEnd}
+              onTouchCancel={onPillTouchEnd}
+              onClick={() => {
+                if (!swipeRef.current.suppressedClick) onOpenFullscreen();
+              }}
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left will-change-transform"
             >
               {song.coverUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element

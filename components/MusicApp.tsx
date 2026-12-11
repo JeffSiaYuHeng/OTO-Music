@@ -238,7 +238,40 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   }, [libraryQueue, view, playlist, offlineFilter, cachedIds]);
   const current = currentIndex >= 0 ? queue[currentIndex] : undefined;
   const isPlayingCurrent = Boolean(current) && playing;
-  const upNext = currentIndex >= 0 ? queue.slice(currentIndex + 1, currentIndex + 31) : [];
+  const upNext = useMemo(
+    () => (currentIndex >= 0 ? queue.slice(currentIndex + 1, currentIndex + 31) : []),
+    [queue, currentIndex],
+  );
+  const customPlaylistNames = useMemo(
+    () => Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST),
+    [playlistMap],
+  );
+
+  // Live ref for stable callbacks so memoized child trees (TrackList, HomeView, Sidebar, Dock) never re-render needlessly
+  const liveRef = useRef({
+    current,
+    currentIndex,
+    customQueue,
+    libraryQueue,
+    queue,
+    songs,
+    playlistMap,
+    isOnline,
+    cachedIds,
+    t,
+  });
+  liveRef.current = {
+    current,
+    currentIndex,
+    customQueue,
+    libraryQueue,
+    queue,
+    songs,
+    playlistMap,
+    isOnline,
+    cachedIds,
+    t,
+  };
 
   // Persist last listened song & cue it paused on startup so PWA reloads never lose context
   useEffect(() => {
@@ -290,9 +323,10 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     return () => clearInterval(id);
   }, [sleepTimer, toast]);
 
-  function handlePlayNext(song: Song) {
-    const base = customQueue ?? libraryQueue;
-    if (currentIndex < 0 || !current) {
+  const handlePlayNext = useCallback((song: Song) => {
+    const { customQueue: cq, libraryQueue: lq, currentIndex: ci, current: cur } = liveRef.current;
+    const base = cq ?? lq;
+    if (ci < 0 || !cur) {
       const nextQueue = [song, ...base.filter((item) => item.id !== song.id)];
       setCustomQueue(nextQueue);
       setCurrentIndex(0);
@@ -302,15 +336,16 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       toast(`Playing “${song.title}”`, "success");
       return;
     }
-    const head = base.slice(0, currentIndex + 1);
-    const tail = base.slice(currentIndex + 1).filter((item) => item.id !== song.id);
+    const head = base.slice(0, ci + 1);
+    const tail = base.slice(ci + 1).filter((item) => item.id !== song.id);
     setCustomQueue([...head, song, ...tail]);
     toast(`Playing “${song.title}” next`, "success");
-  }
+  }, [toast]);
 
-  function handleAddToQueue(song: Song) {
-    const base = customQueue ?? libraryQueue;
-    if (currentIndex < 0 || !current) {
+  const handleAddToQueue = useCallback((song: Song) => {
+    const { customQueue: cq, libraryQueue: lq, currentIndex: ci, current: cur } = liveRef.current;
+    const base = cq ?? lq;
+    if (ci < 0 || !cur) {
       const nextQueue = [song, ...base.filter((item) => item.id !== song.id)];
       setCustomQueue(nextQueue);
       setCurrentIndex(0);
@@ -320,78 +355,83 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       toast(`Added “${song.title}” to queue`, "success");
       return;
     }
-    const head = base.slice(0, currentIndex + 1);
-    const tail = base.slice(currentIndex + 1).filter((item) => item.id !== song.id);
+    const head = base.slice(0, ci + 1);
+    const tail = base.slice(ci + 1).filter((item) => item.id !== song.id);
     setCustomQueue([...head, ...tail, song]);
     toast(`Added “${song.title}” to queue`, "success");
-  }
+  }, [toast]);
 
-  function handleSelectUpNext(offset: number) {
-    const targetIdx = currentIndex + 1 + offset;
-    if (targetIdx >= 0 && targetIdx < queue.length) {
+  const handleSelectUpNext = useCallback((offset: number) => {
+    const { currentIndex: ci, queue: q } = liveRef.current;
+    const targetIdx = ci + 1 + offset;
+    if (targetIdx >= 0 && targetIdx < q.length) {
       setCurrentIndex(targetIdx);
-      const chosen = queue[targetIdx];
+      const chosen = q[targetIdx];
       if (chosen && typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
         window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: chosen.id }));
       }
     }
-  }
+  }, []);
 
-  function handleMoveQueueItem(offset: number, direction: -1 | 1) {
-    const base = [...(customQueue ?? libraryQueue)];
-    const fromIdx = currentIndex + 1 + offset;
+  const handleMoveQueueItem = useCallback((offset: number, direction: -1 | 1) => {
+    const { customQueue: cq, libraryQueue: lq, currentIndex: ci } = liveRef.current;
+    const base = [...(cq ?? lq)];
+    const fromIdx = ci + 1 + offset;
     const toIdx = fromIdx + direction;
-    if (fromIdx <= currentIndex || toIdx <= currentIndex || fromIdx >= base.length || toIdx >= base.length) return;
+    if (fromIdx <= ci || toIdx <= ci || fromIdx >= base.length || toIdx >= base.length) return;
     [base[fromIdx], base[toIdx]] = [base[toIdx], base[fromIdx]];
     setCustomQueue(base);
-  }
+  }, []);
 
-  function handleRemoveFromQueue(offset: number) {
-    const base = [...(customQueue ?? libraryQueue)];
-    const targetIdx = currentIndex + 1 + offset;
-    if (targetIdx <= currentIndex || targetIdx >= base.length) return;
+  const handleRemoveFromQueue = useCallback((offset: number) => {
+    const { customQueue: cq, libraryQueue: lq, currentIndex: ci } = liveRef.current;
+    const base = [...(cq ?? lq)];
+    const targetIdx = ci + 1 + offset;
+    if (targetIdx <= ci || targetIdx >= base.length) return;
     base.splice(targetIdx, 1);
     setCustomQueue(base);
-  }
+  }, []);
 
-  function play(song: Song, context?: Song[]) {
-    if (current?.id === song.id) {
+  const play = useCallback((song: Song, context?: Song[]) => {
+    const { current: cur, isOnline: online, cachedIds: cached, libraryQueue: lq, t: tr } = liveRef.current;
+    if (cur?.id === song.id) {
       window.dispatchEvent(new CustomEvent("oto:toggle"));
       return;
     }
-    if (!isOnline && !cachedIds.has(song.id)) {
-      toast(t("offline.toastUnavailable"), "warning");
+    if (!online && !cached.has(song.id)) {
+      toast(tr("offline.toastUnavailable"), "warning");
       return;
     }
     const rawContext = context && context.length > 0 ? context : undefined;
     const playableContext =
-      !isOnline && rawContext
-        ? rawContext.filter((s) => cachedIds.has(s.id))
+      !online && rawContext
+        ? rawContext.filter((s) => cached.has(s.id))
         : rawContext;
 
     if (playableContext && playableContext.length > 0) {
       const idx = playableContext.findIndex((s) => s.id === song.id);
       setCustomQueue(playableContext);
       setCurrentIndex(idx >= 0 ? idx : 0);
-    } else if (!isOnline) {
-      const offlineList = libraryQueue.filter((s) => cachedIds.has(s.id));
+    } else if (!online) {
+      const offlineList = lq.filter((s) => cached.has(s.id));
       const idx = offlineList.findIndex((s) => s.id === song.id);
       setCustomQueue(offlineList);
       setCurrentIndex(idx >= 0 ? idx : 0);
     } else {
       setCustomQueue(null);
-      const idx = libraryQueue.findIndex((s) => s.id === song.id);
+      const idx = lq.findIndex((s) => s.id === song.id);
       if (idx >= 0) setCurrentIndex(idx);
     }
     if (typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
       window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: song.id }));
     }
-  }
+  }, [toast]);
 
-  function shuffleList(list: Song[]) {
-    const source = !isOnline ? list.filter((s) => cachedIds.has(s.id)) : list;
+  const shuffleList = useCallback((list: Song[]) => {
+    const { isOnline: online, cachedIds: cached, t: tr } = liveRef.current;
+    const source = !online ? list.filter((s) => cached.has(s.id)) : list;
     if (source.length === 0) {
-      if (!isOnline) toast(t("offline.toastUnavailable"), "warning");
+      if (!online) toast(tr("offline.toastUnavailable"), "warning");
       return;
     }
     const copy = [...source];
@@ -404,12 +444,13 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     if (typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
       window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: copy[0].id }));
     }
-  }
+  }, [toast]);
 
-  function playAlbum(albumSongs: Song[]) {
-    const source = !isOnline ? albumSongs.filter((s) => cachedIds.has(s.id)) : albumSongs;
+  const playAlbum = useCallback((albumSongs: Song[]) => {
+    const { isOnline: online, cachedIds: cached, t: tr } = liveRef.current;
+    const source = !online ? albumSongs.filter((s) => cached.has(s.id)) : albumSongs;
     if (source.length === 0) {
-      if (!isOnline) toast(t("offline.toastUnavailable"), "warning");
+      if (!online) toast(tr("offline.toastUnavailable"), "warning");
       return;
     }
     setCustomQueue(source);
@@ -417,7 +458,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     if (typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
       window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: source[0].id }));
     }
-  }
+  }, [toast]);
 
   /**
    * Play a specific track by id, from a remote command.
@@ -450,10 +491,11 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     };
   }, [libraryQueue, songs]);
 
-  function shuffleAll() {
-    const source = !isOnline ? songs.filter((s) => cachedIds.has(s.id)) : songs;
+  const shuffleAll = useCallback(() => {
+    const { isOnline: online, songs: allSongs, cachedIds: cached, t: tr } = liveRef.current;
+    const source = !online ? allSongs.filter((s) => cached.has(s.id)) : allSongs;
     if (source.length === 0) {
-      if (!isOnline) toast(t("offline.toastUnavailable"), "warning");
+      if (!online) toast(tr("offline.toastUnavailable"), "warning");
       return;
     }
     const copy = [...source];
@@ -463,7 +505,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     }
     setCustomQueue(copy);
     setCurrentIndex(0);
-  }
+  }, [toast]);
 
 
   async function savePlaylists(next: Record<string, string[]>, okMsg: string) {
@@ -686,25 +728,48 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [currentIndex, queue.length, current, editing, deleting, deletingPlaylist]);
 
-  const handleSearchScopeChange = (next: SearchScope) => {
+  const handleSearchScopeChange = useCallback((next: SearchScope) => {
     setSearchScope(next);
     try {
       window.localStorage.setItem("oto.searchScope", next);
     } catch {
       // ignore
     }
-  };
+  }, []);
 
-  const mobileTab: MobileTab =
-    view === "download" && !playlist
-      ? "add"
-      : view === "search" && !playlist
-        ? "search"
-        : view === "home" && !playlist
-          ? "home"
-          : "library";
+  const handleOpenFullscreen = useCallback(() => {
+    if (liveRef.current.current) setFullscreen(true);
+  }, []);
 
-  const handleMobileTab = (tab: MobileTab) => {
+  const handleDispatchToggle = useCallback(() => {
+    window.dispatchEvent(new CustomEvent("oto:toggle"));
+  }, []);
+
+  const handleDispatchNext = useCallback(() => {
+    window.dispatchEvent(new CustomEvent("oto:step", { detail: 1 }));
+  }, []);
+
+  const handleDispatchPrev = useCallback(() => {
+    window.dispatchEvent(new CustomEvent("oto:step", { detail: -1 }));
+  }, []);
+
+  const handleSidebarView = useCallback((v: LibraryView) => {
+    setOpenGroup(null);
+    setView(v);
+  }, []);
+
+  const handleSidebarPlaylist = useCallback((p: string | null) => {
+    setOpenGroup(null);
+    setPlaylist(p);
+    if (p) setView("songs");
+  }, []);
+
+  const handleOpenDownload = useCallback(() => {
+    setPlaylist(null);
+    setView("download");
+  }, []);
+
+  const handleMobileTab = useCallback((tab: MobileTab) => {
     setPlaylist(null);
     setOpenGroup(null);
     if (tab === "home") {
@@ -716,7 +781,16 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     } else if (tab === "search") {
       setView("search");
     }
-  };
+  }, []);
+
+  const mobileTab: MobileTab =
+    view === "download" && !playlist
+      ? "add"
+      : view === "search" && !playlist
+        ? "search"
+        : view === "home" && !playlist
+          ? "home"
+          : "library";
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-base text-label">
@@ -778,22 +852,12 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           songs={songs}
           view={view}
           playlist={playlist}
-          onView={(v) => {
-            setOpenGroup(null);
-            setView(v);
-          }}
-          onPlaylist={(p) => {
-            setOpenGroup(null);
-            setPlaylist(p);
-            if (p) setView("songs");
-          }}
-          playlists={Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST)}
+          onView={handleSidebarView}
+          onPlaylist={handleSidebarPlaylist}
+          playlists={customPlaylistNames}
           favoriteCount={favoriteIds.size}
           onCreatePlaylist={(name) => void handleCreatePlaylist(name)}
-          onOpenDownload={() => {
-            setPlaylist(null);
-            setView("download");
-          }}
+          onOpenDownload={handleOpenDownload}
           downloadActive={downloadActive}
         />
 
@@ -806,12 +870,12 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onPlay={play}
               onPlayAlbum={playAlbum}
               onShuffleAll={shuffleAll}
-              onNavigate={(v) => setView(v)}
+              onNavigate={setView}
             />
           ) : view === "library" && !playlist ? (
             <MobileLibraryHub
               songs={songs}
-              playlists={Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST)}
+              playlists={customPlaylistNames}
               favoriteCount={favoriteIds.size}
               currentId={current?.id}
               playing={isPlayingCurrent}
@@ -829,8 +893,8 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           ) : view === "download" && !playlist ? (
             <DownloadView
               tasks={tasks}
-              onRefreshTasks={() => void refreshTasks()}
-              onLibraryChanged={() => void refreshLibrary()}
+              onRefreshTasks={refreshTasks}
+              onLibraryChanged={refreshLibrary}
             />
           ) : view === "account" && !playlist ? (
             <ProfileView onBack={() => setView("library")} />
@@ -840,7 +904,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               currentId={current?.id}
               playing={isPlayingCurrent}
               favoriteIds={favoriteIds}
-              playlistNames={Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST)}
+              playlistNames={customPlaylistNames}
               query={searchQuery}
               scope={searchScope}
               onQueryChange={setSearchQuery}
@@ -850,14 +914,14 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
                 setView(prevViewRef.current === "search" ? "home" : prevViewRef.current);
               }}
               onPlay={play}
-              onOpenGroup={(group) => setOpenGroup(group)}
+              onOpenGroup={setOpenGroup}
               onPlayNext={handlePlayNext}
               onAddToQueue={handleAddToQueue}
               onToggleFavorite={(s) => void handleToggleFavorite(s)}
               onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
               onEdit={setEditing}
               onDelete={setDeleting}
-              onRefreshTasks={() => void refreshTasks()}
+              onRefreshTasks={refreshTasks}
             />
           ) : openGroup ? (
             <TrackList
@@ -874,7 +938,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onEdit={setEditing}
               onDelete={setDeleting}
               onEnrich={(s) => void handleEnrich(s)}
-              playlistNames={Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST)}
+              playlistNames={customPlaylistNames}
               onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
               onPlayNext={handlePlayNext}
               onAddToQueue={handleAddToQueue}
@@ -887,7 +951,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
             <GroupGrid
               songs={songs}
               mode={view === "albums" ? "albums" : "artists"}
-              onOpenGroup={(group) => setOpenGroup(group)}
+              onOpenGroup={setOpenGroup}
               onBack={() => setView("library")}
             />
           ) : (
@@ -904,7 +968,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onEdit={setEditing}
               onDelete={setDeleting}
               onEnrich={(s) => void handleEnrich(s)}
-              playlistNames={Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST)}
+              playlistNames={customPlaylistNames}
               isCustomPlaylist={Boolean(playlist)}
               canManagePlaylist={Boolean(playlist && playlist !== FAV_PLAYLIST)}
               onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
@@ -978,13 +1042,12 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
         devices={activeDevice.devices}
         activeId={activeDevice.activeId}
         deviceId={activeDevice.deviceId}
-        onTransferDevice={(id) => void activeDevice.transferTo(id)}
+        onTransferDevice={activeDevice.transferTo}
         onSelectTab={handleMobileTab}
-        onOpenFullscreen={() => {
-          if (current) setFullscreen(true);
-        }}
-        onTogglePlay={() => window.dispatchEvent(new CustomEvent("oto:toggle"))}
-        onNext={() => window.dispatchEvent(new CustomEvent("oto:step", { detail: 1 }))}
+        onOpenFullscreen={handleOpenFullscreen}
+        onTogglePlay={handleDispatchToggle}
+        onNext={handleDispatchNext}
+        onPrev={handleDispatchPrev}
       />
 
       {fullscreen && current && (
