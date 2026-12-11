@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
+import { thumbUrl } from '@/lib/client';
 import type { Song } from '../types';
 import type { Group } from '@/src/library/collections';
 import { filterGroups, groupByAlbum, groupByArtist } from '@/src/library/collections';
@@ -16,7 +17,7 @@ interface GroupGridProps {
  * group's track list, which is what makes the "Albums" and "Artists" sidebar
  * entries real rather than a renamed song list.
  */
-export default function GroupGrid({ songs, mode, onOpenGroup }: GroupGridProps) {
+function GroupGrid({ songs, mode, onOpenGroup }: GroupGridProps) {
   const [query, setQuery] = useState('');
 
   const groups = useMemo(() => {
@@ -41,9 +42,9 @@ export default function GroupGrid({ songs, mode, onOpenGroup }: GroupGridProps) 
       </div>
 
       <div className="flex-1 overflow-y-auto scrollbar-thin px-6 pb-6">
-        <ul className="cascade grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5" role="list">
-          {groups.map((group, index) => (
-            <li key={group.key} style={{ ['--i' as string]: Math.min(index, 12) }}>
+        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 pb-32 md:pb-24" role="list">
+          {groups.map((group) => (
+            <li key={group.key} style={{ contentVisibility: 'auto', containIntrinsicSize: '180px 230px' }}>
               <button
                 onClick={() => onOpenGroup(group)}
                 className="group block w-full text-left"
@@ -53,9 +54,10 @@ export default function GroupGrid({ songs, mode, onOpenGroup }: GroupGridProps) 
                   {group.coverUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={group.coverUrl}
+                      src={thumbUrl(group.coverUrl, 320)}
                       alt=""
                       loading="lazy"
+                      decoding="async"
                       className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                   ) : (
@@ -78,3 +80,5 @@ export default function GroupGrid({ songs, mode, onOpenGroup }: GroupGridProps) 
     </div>
   );
 }
+
+export default memo(GroupGrid);

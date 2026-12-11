@@ -56,9 +56,6 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const [sleepTimer, setSleepTimer] = useState<SleepTimerState>({ mode: "off" });
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
   const activeDevice = useActiveDevice();
-  const [progress, setProgress] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(0.85);
   const [fullscreen, setFullscreen] = useState(false);
   const [rightPanel, setRightPanel] = useState<RightPanelMode>("none");
   const [openGroup, setOpenGroup] = useState<Group | null>(null);
@@ -294,12 +291,6 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     setCurrentIndex(0);
   }
 
-  const onTimeUpdate = useCallback((p: number, d: number, isPlaying: boolean, vol: number) => {
-    setProgress(p);
-    setDuration(d);
-    setPlaying(isPlaying);
-    setVolume(vol);
-  }, []);
 
   async function savePlaylists(next: Record<string, string[]>, okMsg: string) {
     try {
@@ -629,7 +620,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
             onOpenFullscreen={() => {
               if (current) setFullscreen(true);
             }}
-            onTimeUpdate={onTimeUpdate}
+            onPlayingChange={setPlaying}
           />
         </div>
 
@@ -638,8 +629,6 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
             mode={rightPanel}
             song={current}
             upNext={upNext}
-            progress={progress}
-            duration={duration || current?.duration || 0}
             onSelectUpNext={handleSelectUpNext}
             onMoveQueueItem={handleMoveQueueItem}
             onRemoveFromQueue={handleRemoveFromQueue}
@@ -685,9 +674,6 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           onTransferDevice={(id) => void activeDevice.transferTo(id)}
           playlists={playlistMap}
           onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
-          progress={progress}
-          duration={duration || current.duration || 0}
-          volume={volume}
           onClose={() => setFullscreen(false)}
           onTogglePlay={() => window.dispatchEvent(new CustomEvent("oto:toggle"))}
           onToggleShuffle={() => setShuffle((s) => !s)}

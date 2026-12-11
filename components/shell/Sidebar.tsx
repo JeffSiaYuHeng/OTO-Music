@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { Song } from "../types";
 
 export type LibraryView =
@@ -114,7 +114,7 @@ const LIBRARY_VIEWS: Array<{ id: LibraryView; label: string }> = [
   { id: "songs", label: "Songs" },
 ];
 
-export default function Sidebar({
+function Sidebar({
   songs,
   view,
   playlist,
@@ -376,3 +376,5 @@ function Row({
     </li>
   );
 }
+
+export default memo(Sidebar);

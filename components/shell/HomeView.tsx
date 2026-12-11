@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { memo, useMemo, useRef } from "react";
+import { thumbUrl } from "@/lib/client";
 import type { Song } from "../types";
 import type { LibraryView } from "./Sidebar";
 
@@ -83,7 +84,7 @@ function Shelf({
   );
 }
 
-export default function HomeView({
+function HomeView({
   songs,
   currentId,
   playing,
@@ -218,7 +219,7 @@ export default function HomeView({
               {item.coverUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={item.coverUrl}
+                  src={thumbUrl(item.coverUrl, 320)}
                   alt=""
                   className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                 />
@@ -261,9 +262,9 @@ export default function HomeView({
                   {song.coverUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={song.coverUrl}
+                      src={thumbUrl(song.coverUrl, 160)}
                       alt=""
-                      loading="lazy"
+                      loading="lazy" decoding="async"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   ) : (
@@ -301,9 +302,9 @@ export default function HomeView({
                   {item.coverUrl && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={item.coverUrl}
+                      src={thumbUrl(item.coverUrl, 320)}
                       alt=""
-                      loading="lazy"
+                      loading="lazy" decoding="async"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   )}
@@ -322,3 +323,5 @@ export default function HomeView({
     </section>
   );
 }
+
+export default memo(HomeView);

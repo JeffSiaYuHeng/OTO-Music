@@ -118,11 +118,21 @@ export function regenerateCatalog(scope: UserScope = DEFAULT_SCOPE): Promise<Lib
   return job;
 }
 
+const catalogMemCache = new Map<string, { mtimeMs: number; size: number; data: LibraryCatalog }>();
+
 export async function readCatalog(scope: UserScope = DEFAULT_SCOPE): Promise<LibraryCatalog> {
   try {
+    const st = await fs.stat(scope.catalogFile);
+    const hit = catalogMemCache.get(scope.catalogFile);
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
+      return hit.data;
+    }
     const raw = await fs.readFile(scope.catalogFile, 'utf-8');
-    return JSON.parse(raw) as LibraryCatalog;
+    const parsed = JSON.parse(raw) as LibraryCatalog;
+    catalogMemCache.set(scope.catalogFile, { mtimeMs: st.mtimeMs, size: st.size, data: parsed });
+    return parsed;
   } catch {
+    catalogMemCache.delete(scope.catalogFile);
     return regenerateCatalog(scope);
   }
 }

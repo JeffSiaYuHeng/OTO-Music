@@ -75,3 +75,13 @@ export function fmtBytes(bytes: number): string {
   }
   return `${value.toFixed(value >= 10 || unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
+
+/**
+ * Request a cached WebP thumbnail for local /api/media cover art.
+ * Keeps external URLs (e.g. online search artwork) untouched.
+ */
+export function thumbUrl(coverUrl: string, width: 160 | 320 = 160): string {
+  if (!coverUrl || !coverUrl.startsWith('/api/media/')) return coverUrl;
+  const sep = coverUrl.includes('?') ? '&' : '?';
+  return `${coverUrl}${sep}w=${width}`;
+}

@@ -10,7 +10,11 @@ import { getAdminUserSync, getUserScope } from '@/src/core/users';
 import MusicApp from '@/components/MusicApp';
 import ProfileGate from '@/components/ProfileGate';
 
+import type { Song } from '@/src/core/types';
+
 export const dynamic = 'force-dynamic';
+
+const orderedSongsCache = new Map<string, Song[]>();
 
 export default async function Page({
   searchParams,
@@ -46,12 +50,21 @@ export default async function Page({
 
   const scope = getUserScope(activeUser.id);
   await loadArtistAliases(scope);
-  const [catalog, playlists] = await Promise.all([readCatalog(scope), readPlaylists(scope)]);
-  const savedOrder = await readSongOrder(scope);
+  const [catalog, playlists, savedOrder] = await Promise.all([
+    readCatalog(scope),
+    readPlaylists(scope),
+    readSongOrder(scope),
+  ]);
 
-  const songs = savedOrder
-    ? applyOrder(catalog.songs, buildOrder(catalog.songs, savedOrder.entries).order)
-    : catalog.songs;
+  const orderCacheKey = `${activeUser.id}:${catalog.generatedAt}:${catalog.songs.length}:${savedOrder?.importedAt ?? 0}:${savedOrder?.entries.length ?? 0}`;
+  let songs = orderedSongsCache.get(orderCacheKey);
+  if (!songs) {
+    songs = savedOrder
+      ? applyOrder(catalog.songs, buildOrder(catalog.songs, savedOrder.entries).order)
+      : catalog.songs;
+    if (orderedSongsCache.size > 32) orderedSongsCache.clear();
+    orderedSongsCache.set(orderCacheKey, songs);
+  }
 
   return (
     <ProfileGate initialKey={typeof key === 'string' ? key : ''} initialInvite={typeof invite === 'string' ? invite : ''}>

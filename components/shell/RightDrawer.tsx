@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
+import { thumbUrl } from "@/lib/client";
+import { usePlaybackClock } from "@/lib/playback-clock";
 
 interface LyricLine {
   time: number;
@@ -19,8 +21,8 @@ interface RightDrawerProps {
   mode: "queue" | "lyrics";
   song?: Song;
   upNext: Song[];
-  progress: number;
-  duration: number;
+  progress?: number;
+  duration?: number;
   onSelectUpNext: (offset: number) => void;
   onMoveQueueItem?: (offset: number, direction: -1 | 1) => void;
   onRemoveFromQueue?: (offset: number) => void;
@@ -33,8 +35,8 @@ export default function RightDrawer({
   mode,
   song,
   upNext,
-  progress,
-  duration,
+  progress: progressProp,
+  duration: durationProp,
   onSelectUpNext,
   onMoveQueueItem,
   onRemoveFromQueue,
@@ -42,6 +44,9 @@ export default function RightDrawer({
   onOpenFullscreen,
   onClose,
 }: RightDrawerProps) {
+  const clock = usePlaybackClock();
+  const progress = progressProp ?? clock.progress;
+  const duration = durationProp ?? (clock.duration || song?.duration || 0);
   const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const activeRef = useRef<HTMLButtonElement | null>(null);
@@ -109,7 +114,7 @@ export default function RightDrawer({
         <>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={song.coverUrl}
+            src={thumbUrl(song.coverUrl, 160)}
             alt=""
             aria-hidden
             className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-35 blur-3xl saturate-150"

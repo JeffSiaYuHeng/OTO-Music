@@ -252,3 +252,16 @@ html, body {
   overflow-x: hidden;
   overscroll-behavior-x: none;
 }
+
+/* Mobile GPU optimization for .oto-glass: keep frosted look while avoiding
+   expensive 36px blur + SVG mix-blend-mode full-frame recomposites during scroll. */
+@media (max-width: 767px) {
+  .oto-glass {
+    backdrop-filter: blur(20px) saturate(180%) brightness(1.04);
+    -webkit-backdrop-filter: blur(20px) saturate(180%) brightness(1.04);
+    transform: translateZ(0);
+  }
+  .oto-glass::before {
+    display: none;
+  }
+}

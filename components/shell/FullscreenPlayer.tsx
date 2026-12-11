@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
 import { api, fmtTime } from "@/lib/client";
+import { usePlaybackClock } from "@/lib/playback-clock";
 import type { DeviceInfo } from "@/lib/use-active-device";
 import DevicePicker from "./DevicePicker";
 import type { RepeatMode, SleepTimerState } from "./PlayBar";
@@ -31,9 +32,9 @@ interface FullscreenPlayerProps {
   activeId: string | null;
   deviceId: string;
   onTransferDevice: (id: string) => void;
-  progress: number;
-  duration: number;
-  volume: number;
+  progress?: number;
+  duration?: number;
+  volume?: number;
   playlists?: Record<string, string[]>;
   onAddToPlaylist?: (name: string, song: Song) => void;
   onClose: () => void;
@@ -64,9 +65,9 @@ export default function FullscreenPlayer({
   activeId,
   deviceId,
   onTransferDevice,
-  progress,
-  duration,
-  volume,
+  progress: progressProp,
+  duration: durationProp,
+  volume: volumeProp,
   playlists: playlistsProp,
   onAddToPlaylist,
   onClose,
@@ -84,6 +85,10 @@ export default function FullscreenPlayer({
   starred: starredProp,
   onToggleStar,
 }: FullscreenPlayerProps) {
+  const clock = usePlaybackClock();
+  const progress = progressProp ?? clock.progress;
+  const duration = durationProp ?? (clock.duration || song.duration || 0);
+  const volume = volumeProp ?? clock.volume;
   const [rightTab, setRightTab] = useState<"lyrics" | "queue">("lyrics");
   const [mobileMode, setMobileMode] = useState<"artwork" | "lyrics" | "queue">("artwork");
   const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);

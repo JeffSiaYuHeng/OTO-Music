@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "@/lib/client";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { api, thumbUrl } from "@/lib/client";
 import { groupByAlbum, groupByArtist, type Group } from "@/src/library/collections";
 import { useToast } from "../Toast";
 import type { DownloadTask, Song } from "../types";
@@ -126,7 +126,7 @@ function albumArtistLabel(group: Group): string {
   return artists.length <= 2 ? artists.join(", ") : "Various Artists";
 }
 
-export default function SearchView({
+function SearchView({
   songs,
   currentId,
   playing,
@@ -413,7 +413,7 @@ export default function SearchView({
         const group = artistByKey.get(entry.key);
         if (group) items.push({ kind: "artist", group });
       } else if (entry.kind === "online") {
-        const local = findLocalForOnline(entry);
+        const local = songByNormKey.get(`${normalizeMatch(entry.artist)}::${normalizeMatch(entry.title)}`);
         if (local) {
           items.push({ kind: "song", song: local });
         } else {
@@ -844,7 +844,7 @@ export default function SearchView({
               <div className="size-12 shrink-0 overflow-hidden rounded-[8px] border border-white/10 bg-surface-2">
                 {menuSong.coverUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={menuSong.coverUrl} alt="" className="size-full object-cover" />
+                  <img src={thumbUrl(menuSong.coverUrl, 160)} alt="" decoding="async" className="size-full object-cover" />
                 ) : (
                   <FallbackCover />
                 )}
@@ -1008,9 +1008,10 @@ function SearchRow({
             {coverUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={coverUrl}
+                src={thumbUrl(coverUrl, 160)}
                 alt=""
                 loading="lazy"
+                decoding="async"
                 className="size-full object-cover"
               />
             ) : (
@@ -1168,3 +1169,5 @@ function SheetAction({
     </button>
   );
 }
+
+export default memo(SearchView);

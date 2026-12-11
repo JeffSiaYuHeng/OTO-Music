@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
+import { thumbUrl } from "@/lib/client";
 import type { Song } from "../types";
 import DevicePicker from "./DevicePicker";
 import type { DeviceInfo } from "@/lib/use-active-device";
@@ -26,7 +27,7 @@ interface MobileBottomDockProps {
  * - Expanded (at top / scrolling up): Mini-Player Pill + 4-tab bar (Home · Library · Add · Search)
  * - Collapsed (scrolling down): 3-piece compact row [Active Tab Circle] [Mini-Player Pill] [Search Circle]
  */
-export default function MobileBottomDock({
+function MobileBottomDock({
   activeTab,
   song,
   playing,
@@ -157,7 +158,7 @@ export default function MobileBottomDock({
             >
               {song.coverUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={song.coverUrl} alt="" className="size-9 shrink-0 rounded-[9px] object-cover" />
+                <img src={thumbUrl(song.coverUrl, 160)} alt="" decoding="async" className="size-9 shrink-0 rounded-[9px] object-cover" />
               ) : (
                 <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-white/10 text-xs text-white/60">♪</span>
               )}
@@ -230,7 +231,7 @@ export default function MobileBottomDock({
             >
               {song.coverUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={song.coverUrl} alt="" className="size-9 shrink-0 rounded-[9px] object-cover" />
+                <img src={thumbUrl(song.coverUrl, 160)} alt="" decoding="async" className="size-9 shrink-0 rounded-[9px] object-cover" />
               ) : (
                 <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-white/10 text-sm text-white/60">♪</span>
               )}
@@ -306,3 +307,5 @@ export default function MobileBottomDock({
     </div>
   );
 }
+
+export default memo(MobileBottomDock);

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Song } from "../types";
-import { fmtTime, getAccessKey } from "@/lib/client";
+import { fmtTime, getAccessKey, thumbUrl } from "@/lib/client";
+import { setPlaybackClock } from "@/lib/playback-clock";
 import type { DeviceInfo } from "@/lib/use-active-device";
 import DevicePicker from "./DevicePicker";
 import {
@@ -46,6 +47,7 @@ interface PlayBarProps {
   onSleepTimerTriggered?: () => void;
   onIndexChange: (index: number) => void;
   onOpenFullscreen: () => void;
+  onPlayingChange?: (playing: boolean) => void;
   onTimeUpdate?: (progress: number, duration: number, playing: boolean, volume: number) => void;
 }
 
@@ -65,6 +67,7 @@ export default function PlayBar({
   onSleepTimerTriggered,
   onIndexChange,
   onOpenFullscreen,
+  onPlayingChange,
   onTimeUpdate,
 }: PlayBarProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -460,8 +463,13 @@ export default function PlayBar({
   }, [song?.id, isPlayer]);
 
   useEffect(() => {
+    setPlaybackClock({ progress, duration, volume });
     onTimeUpdate?.(progress, duration, playing, volume);
   }, [progress, duration, playing, volume, onTimeUpdate]);
+
+  useEffect(() => {
+    onPlayingChange?.(playing);
+  }, [playing, onPlayingChange]);
 
   useEffect(() => {
     if (!volumeOpen) return;
@@ -866,7 +874,7 @@ export default function PlayBar({
               >
                 {song.coverUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={song.coverUrl} alt="" className="h-full w-full object-cover" />
+                  <img src={thumbUrl(song.coverUrl, 160)} alt="" className="h-full w-full object-cover" />
                 ) : (
                   <span className="grid h-full w-full place-items-center text-sm text-white/60">♪</span>
                 )}

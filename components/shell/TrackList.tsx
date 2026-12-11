@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { Song } from '../types';
-import { fmtTime } from '@/lib/client';
+import { fmtTime, thumbUrl } from '@/lib/client';
 import type { LibraryView } from './Sidebar';
 
 type SortKey = 'default' | 'title' | 'artist' | 'album' | 'year' | 'duration';
@@ -36,7 +36,7 @@ interface TrackListProps {
  * Mirrors Apple Music's row rhythm — 44px row, number column, artwork, title +
  * subtitle stacked, duration and overflow menu on the right.
  */
-export default function TrackList({
+function TrackList({
   songs,
   view,
   playlist,
@@ -71,6 +71,46 @@ export default function TrackList({
     setRenameDraft(playlist ?? '');
   }, [playlist]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const ROW_HEIGHT = 56;
+  const OVERSCAN = 12;
+  const [viewportH, setViewportH] = useState(720);
+  const [scrollTop, setScrollTop] = useState(0);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setViewportH(el.clientHeight || 720);
+    const onScroll = () => {
+      if (rafRef.current !== null) return;
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = null;
+        if (scrollRef.current) setScrollTop(scrollRef.current.scrollTop);
+      });
+    };
+    const ro = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => {
+          if (scrollRef.current) setViewportH(scrollRef.current.clientHeight || 720);
+        })
+      : null;
+    el.addEventListener('scroll', onScroll, { passive: true });
+    ro?.observe(el);
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      ro?.disconnect();
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [songs.length === 0]);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+      setScrollTop(0);
+    }
+  }, [view, playlist, sort, query]);
 
   useEffect(() => {
     if (!sortOpen) return;
@@ -358,13 +398,24 @@ export default function TrackList({
           </div>
 
           <div ref={scrollRef} className="no-scrollbar md:scrollbar-thin flex-1 overflow-y-auto overflow-x-hidden">
-            <ul role="list" className="cascade pb-36 md:pb-28">
-              {visible.map((song, index) => {
+            {(() => {
+              const total = visible.length;
+              const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+              const visibleCount = Math.ceil(viewportH / ROW_HEIGHT) + OVERSCAN * 2;
+              const endIndex = Math.min(total, startIndex + visibleCount);
+              const topPad = startIndex * ROW_HEIGHT;
+              const bottomPad = Math.max(0, (total - endIndex) * ROW_HEIGHT);
+              const slice = visible.slice(startIndex, endIndex);
+              return (
+            <ul role="list" className="pb-36 md:pb-28">
+              {topPad > 0 && <li aria-hidden style={{ height: topPad }} />}
+              {slice.map((song, sliceIdx) => {
+                const index = startIndex + sliceIdx;
                 const active = song.id === currentId;
                 return (
-                  <li key={song.id} style={{ ["--i" as string]: Math.min(index, 12) }} className="group relative">
+                  <li key={song.id} className="group relative h-[56px]">
                     <div
-                      className={`flex items-center gap-3 border-b border-white/[0.06] px-4 py-2 transition-colors duration-[var(--dur-fast)] md:border-0 md:px-6 md:py-[6px] ${
+                      className={`flex h-full items-center gap-3 border-b border-white/[0.06] px-4 transition-colors duration-[var(--dur-fast)] md:border-0 md:px-6 ${
                         active ? 'bg-[color-mix(in_srgb,var(--tint)_16%,transparent)]' : 'hover:bg-label-4'
                       }`}
                     >
@@ -385,9 +436,10 @@ export default function TrackList({
                         {song.coverUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
-                            src={song.coverUrl}
+                            src={thumbUrl(song.coverUrl, 160)}
                             alt=""
                             loading="lazy"
+                            decoding="async"
                             className="size-10 shrink-0 rounded-[var(--r-xs)] object-cover"
                           />
                         ) : (
@@ -534,10 +586,15 @@ export default function TrackList({
                   </li>
                 );
               })}
+              {bottomPad > 0 && <li aria-hidden style={{ height: bottomPad }} />}
             </ul>
+              );
+            })()}
           </div>
         </>
       )}
     </section>
   );
 }
+
+export default memo(TrackList);

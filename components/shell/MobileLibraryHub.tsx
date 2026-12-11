@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
+import { thumbUrl } from "@/lib/client";
 import type { Song } from "../types";
 import type { LibraryView } from "./Sidebar";
 
@@ -16,7 +17,7 @@ interface MobileLibraryHubProps {
   onPlay: (song: Song) => void;
 }
 
-export default function MobileLibraryHub({
+function MobileLibraryHub({
   songs,
   playlists,
   favoriteCount = 0,
@@ -241,7 +242,7 @@ export default function MobileLibraryHub({
                   <div className="relative aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
                     {song.coverUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={song.coverUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      <img src={thumbUrl(song.coverUrl, 320)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                     ) : (
                       <div className="grid h-full w-full place-items-center text-3xl text-label-3">♪</div>
                     )}
@@ -264,3 +265,5 @@ export default function MobileLibraryHub({
     </section>
   );
 }
+
+export default memo(MobileLibraryHub);
