@@ -309,12 +309,14 @@ export default function FullscreenPlayer({
     setScrubTime(null);
   }, [song.id]);
 
-  const effectiveDuration = duration || song.duration || 0;
+  const effectiveDuration =
+    (Number.isFinite(duration) && duration > 0 ? duration : 0) ||
+    (Number.isFinite(song.duration) && song.duration > 0 ? song.duration : 0);
   const displayProgress = scrubTime !== null ? scrubTime : progress;
   const pct = effectiveDuration ? Math.min(100, Math.max(0, (displayProgress / effectiveDuration) * 100)) : 0;
 
   function calcSeekTime(clientX: number, el: HTMLElement): number | null {
-    if (!effectiveDuration) return null;
+    if (!effectiveDuration || !Number.isFinite(effectiveDuration)) return null;
     const rect = el.getBoundingClientRect();
     if (!rect.width) return null;
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
@@ -345,10 +347,11 @@ export default function FullscreenPlayer({
     setScrubTime(t);
   }
 
-  function endScrub(e: React.PointerEvent<HTMLDivElement>, commit: boolean) {
+  function endScrub(e: React.PointerEvent<HTMLDivElement>, commit: boolean, useEventCoords = true) {
     if (!scrubbingRef.current) return;
     e.stopPropagation();
-    const t = calcSeekTime(e.clientX, e.currentTarget) ?? scrubTimeRef.current;
+    const hasCoords = useEventCoords && (e.clientX !== 0 || e.clientY !== 0);
+    const t = (hasCoords ? calcSeekTime(e.clientX, e.currentTarget) : null) ?? scrubTimeRef.current;
     scrubbingRef.current = false;
     scrubTimeRef.current = null;
     setScrubbing(false);
@@ -910,15 +913,24 @@ export default function FullscreenPlayer({
             onTouchStart={(e) => e.stopPropagation()}
             onPointerDown={startScrub}
             onPointerMove={moveScrub}
-            onPointerUp={(e) => endScrub(e, true)}
-            onPointerCancel={(e) => endScrub(e, true)}
-            onLostPointerCapture={(e) => endScrub(e, true)}
+            onPointerUp={(e) => endScrub(e, true, true)}
+            onPointerCancel={(e) => endScrub(e, true, false)}
+            onLostPointerCapture={(e) => endScrub(e, true, false)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight") {
+                e.preventDefault();
+                onSeek(Math.min(effectiveDuration, displayProgress + 5));
+              } else if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                onSeek(Math.max(0, displayProgress - 5));
+              }
+            }}
             className="-my-2.5 flex h-10 cursor-pointer select-none touch-none items-center"
           >
             <div className={`relative w-full overflow-hidden rounded-full bg-white/25 transition-all duration-150 ease-out ${scrubbing ? "h-[8px]" : "h-[5px]"}`}>
               <div
-                className={`h-full rounded-full bg-white/95 ${scrubbing ? "" : "transition-[width] duration-150 ease-out"}`}
-                style={{ width: `${pct}%` }}
+                className={`h-full w-full origin-left rounded-full bg-white/95 will-change-transform ${scrubbing ? "" : "transition-transform duration-150 ease-out"}`}
+                style={{ transform: `scaleX(${pct / 100})` }}
               />
             </div>
           </div>
@@ -1529,9 +1541,18 @@ export default function FullscreenPlayer({
               aria-valuenow={Math.round(displayProgress)}
               onPointerDown={startScrub}
               onPointerMove={moveScrub}
-              onPointerUp={(e) => endScrub(e, true)}
-              onPointerCancel={(e) => endScrub(e, true)}
-              onLostPointerCapture={(e) => endScrub(e, true)}
+              onPointerUp={(e) => endScrub(e, true, true)}
+              onPointerCancel={(e) => endScrub(e, true, false)}
+              onLostPointerCapture={(e) => endScrub(e, true, false)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight") {
+                  e.preventDefault();
+                  onSeek(Math.min(effectiveDuration, displayProgress + 5));
+                } else if (e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  onSeek(Math.max(0, displayProgress - 5));
+                }
+              }}
               className="group -my-1.5 flex h-7 cursor-pointer select-none touch-none items-center"
             >
               <div className={`w-full overflow-hidden rounded-full bg-white/25 transition-all duration-150 ease-out ${scrubbing ? "h-[8px]" : "h-[5px] group-hover:h-[7px]"}`}>

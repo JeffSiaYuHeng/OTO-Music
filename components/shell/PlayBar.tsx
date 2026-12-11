@@ -152,6 +152,7 @@ export default function PlayBar({
   const { isPlayer, devices, activeId, deviceId, transferTo, claim, refresh: refreshDevices } = activeDevice;
   const lastSeqRef = useRef<number | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
+  const seekLockUntilRef = useRef(0);
   const pendingPlayRef = useRef<boolean | null>(null);
   const autoCachedIdRef = useRef<string | null>(null);
 
@@ -605,61 +606,54 @@ export default function PlayBar({
     };
   }, [sleepOpen]);
 
+  const commitSeekRef = useRef<(target: number) => void>(() => {});
+  const applyVolumeRef = useRef<(v: number) => void>(() => {});
+  const toggleMuteRef = useRef<() => void>(() => {});
+  const sendControlRef = useRef<(action: string, extra?: Record<string, unknown>) => void>(() => {});
+  applyVolumeRef.current = applyVolume;
+  toggleMuteRef.current = toggleMute;
+  sendControlRef.current = sendControl;
+
   useEffect(() => {
     const onSeek = (event: Event) => {
       const target = (event as CustomEvent<number>).detail;
       if (!Number.isFinite(target)) return;
-      if (!isActiveRef.current) {
-        setProgress(target);
-        sendControl("seek", { position: target });
-        return;
-      }
-      const audio = audioRef.current;
-      if (!audio) return;
-      setProgress(target);
-      if (audio.readyState < 1) {
-        pendingSeekRef.current = target;
-        return;
-      }
-      try {
-        audio.currentTime = target;
-      } catch {
-        pendingSeekRef.current = target;
-      }
+      commitSeekRef.current(target);
     };
     const onRemotePlayId = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
-      if (id) sendControl("play", { id });
+      if (id) sendControlRef.current("play", { id });
     };
     const onVolume = (event: Event) => {
       const target = (event as CustomEvent<number>).detail;
       if (!Number.isFinite(target)) return;
-      applyVolume(target);
+      applyVolumeRef.current(target);
     };
     const onSeekBy = (event: Event) => {
       const delta = (event as CustomEvent<number>).detail;
       if (!Number.isFinite(delta)) return;
-      const basePos = isActiveRef.current && audioRef.current ? audioRef.current.currentTime : progress;
-      const maxDur = duration || song?.duration || 0;
+      const curState = stateRef.current;
+      const basePos = isActiveRef.current && audioRef.current ? audioRef.current.currentTime : progressRef.current;
+      const maxDur = (Number.isFinite(curState.duration) && curState.duration > 0 ? curState.duration : curState.song?.duration) || 0;
       const nextPos = maxDur > 0 ? Math.min(maxDur, Math.max(0, basePos + delta)) : Math.max(0, basePos + delta);
-      onSeek(new CustomEvent("oto:seek", { detail: nextPos }));
+      commitSeekRef.current(nextPos);
     };
-    const onMute = () => toggleMute();
+    const onMute = () => toggleMuteRef.current();
     const onPreparePaused = () => {
       pendingPlayRef.current = false;
     };
-    const onToggle = () => toggle();
+    const onToggle = () => toggleRef.current();
     const onPause = () => {
       if (!isActiveRef.current) {
         setPlaying(false);
-        sendControl("pause");
+        sendControlRef.current("pause");
         return;
       }
       const audio = audioRef.current;
       if (audio) audio.pause();
       setPlaying(false);
     };
-    const onStep = (event: Event) => step((event as CustomEvent<number>).detail);
+    const onStep = (event: Event) => stepRef.current((event as CustomEvent<number>).detail);
     window.addEventListener("oto:seek", onSeek);
     window.addEventListener("oto:seek-by", onSeekBy);
     window.addEventListener("oto:remote-play-id", onRemotePlayId);
@@ -680,8 +674,7 @@ export default function PlayBar({
       window.removeEventListener("oto:pause", onPause);
       window.removeEventListener("oto:step", onStep);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, progress, volume, duration, currentIndex, queue.length, repeat, shuffle]);
+  }, []);
 
   /**
    * Lock-screen and headset controls.
@@ -827,34 +820,65 @@ export default function PlayBar({
   stepRef.current = step;
   toggleRef.current = toggle;
 
-  const effectiveDuration = duration || song?.duration || 0;
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+
+  const effectiveDuration =
+    (Number.isFinite(duration) && duration > 0 ? duration : 0) ||
+    (song?.duration && Number.isFinite(song.duration) && song.duration > 0 ? song.duration : 0);
 
   function calcBarTime(clientX: number, el: HTMLElement): number | null {
-    if (!effectiveDuration) return null;
+    if (!effectiveDuration || !Number.isFinite(effectiveDuration)) return null;
     const rect = el.getBoundingClientRect();
     if (!rect.width) return null;
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
     return ratio * effectiveDuration;
   }
 
-  function commitSeek(target: number) {
-    setProgress(target);
-    if (!isActiveRef.current) {
-      sendControl("seek", { position: target });
-      return;
-    }
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (audio.readyState < 1) {
-      pendingSeekRef.current = target;
-      return;
-    }
+  function applyPendingSeek(el: HTMLAudioElement) {
+    if (pendingSeekRef.current === null) return;
+    if (el.readyState < 1 || el.seekable.length === 0) return;
+    const target = pendingSeekRef.current;
+    pendingSeekRef.current = null;
     try {
-      audio.currentTime = target;
+      seekLockUntilRef.current = performance.now() + 400;
+      el.currentTime = target;
+      setProgress(target);
     } catch {
       pendingSeekRef.current = target;
     }
   }
+
+  function commitSeek(target: number) {
+    if (!Number.isFinite(target)) return;
+    const maxDur =
+      effectiveDuration ||
+      (audioRef.current && Number.isFinite(audioRef.current.duration) && audioRef.current.duration > 0
+        ? audioRef.current.duration
+        : 0);
+    const clamped = maxDur > 0 ? Math.min(maxDur, Math.max(0, target)) : Math.max(0, target);
+    setProgress(clamped);
+    seekLockUntilRef.current = performance.now() + 400;
+
+    if (!isActiveRef.current) {
+      sendControl("seek", { position: clamped });
+      return;
+    }
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.readyState < 1 || audio.seekable.length === 0) {
+      pendingSeekRef.current = clamped;
+      return;
+    }
+    try {
+      pendingSeekRef.current = null;
+      audio.currentTime = clamped;
+    } catch {
+      pendingSeekRef.current = clamped;
+    }
+  }
+
+  commitSeekRef.current = commitSeek;
 
   const pct = effectiveDuration ? Math.min(100, Math.max(0, (progress / effectiveDuration) * 100)) : 0;
 
@@ -905,26 +929,40 @@ export default function PlayBar({
           setPositionState(el.currentTime, el.duration || stateRef.current.song?.duration || 0);
         }}
         onTimeUpdate={(e) => {
-          if (!scrubbingRef.current) setProgress(e.currentTarget.currentTime);
+          const el = e.currentTarget;
+          if (scrubbingRef.current || el.seeking || performance.now() < seekLockUntilRef.current) return;
+          setProgress(el.currentTime);
+        }}
+        onDurationChange={(e) => {
+          const el = e.currentTarget;
+          if (Number.isFinite(el.duration) && el.duration > 0) {
+            setDuration(el.duration);
+          }
+          applyPendingSeek(el);
+        }}
+        onCanPlay={(e) => {
+          applyPendingSeek(e.currentTarget);
         }}
         onLoadedMetadata={(e) => {
           const el = e.currentTarget;
-          const dur = el.duration || song?.duration || 0;
-          setDuration(dur);
-          if (pendingSeekRef.current !== null) {
-            const target = pendingSeekRef.current;
-            pendingSeekRef.current = null;
-            try {
-              el.currentTime = target;
-              setProgress(target);
-            } catch {
-              // ignore
-            }
-          }
+          const dur =
+            (Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0) ||
+            song?.duration ||
+            0;
+          if (dur > 0) setDuration(dur);
+          applyPendingSeek(el);
           if (stateRef.current.song) publishMetadata(stateRef.current.song);
           setPositionState(el.currentTime, dur);
         }}
-        onSeeked={(e) => setPositionState(e.currentTarget.currentTime, e.currentTarget.duration || stateRef.current.duration || 0)}
+        onSeeked={(e) => {
+          seekLockUntilRef.current = 0;
+          const el = e.currentTarget;
+          if (!scrubbingRef.current) setProgress(el.currentTime);
+          setPositionState(
+            el.currentTime,
+            (Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0) || stateRef.current.duration || 0,
+          );
+        }}
         onEnded={() => {
           if (sleepTimer.mode === "track") {
             const audio = audioRef.current;
@@ -1182,7 +1220,8 @@ export default function PlayBar({
               }}
               onPointerUp={(e) => {
                 if (!scrubbingRef.current) return;
-                const t = calcBarTime(e.clientX, e.currentTarget) ?? scrubTargetRef.current;
+                const hasCoords = e.clientX !== 0 || e.clientY !== 0;
+                const t = (hasCoords ? calcBarTime(e.clientX, e.currentTarget) : null) ?? scrubTargetRef.current;
                 scrubbingRef.current = false;
                 scrubTargetRef.current = null;
                 setScrubbing(false);
@@ -1207,7 +1246,16 @@ export default function PlayBar({
                 setScrubHover(false);
                 if (t !== null) commitSeek(t);
               }}
-              className="-mb-1 mt-0.5 flex h-5 cursor-pointer select-none touch-none items-end pb-1"
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight") {
+                  e.preventDefault();
+                  commitSeek(progress + 5);
+                } else if (e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  commitSeek(progress - 5);
+                }
+              }}
+              className="relative z-10 -mb-1 -mt-1 flex h-6 cursor-pointer select-none touch-none items-end pb-1"
             >
               <div
                 className={`relative w-full overflow-hidden rounded-full bg-white/25 transition-all duration-200 ease-out ${
