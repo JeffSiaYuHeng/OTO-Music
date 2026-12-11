@@ -27,6 +27,7 @@ interface MusicAppProps {
   generatedAt: number;
   authRequired: boolean;
   initialKey: string;
+  userName?: string;
 }
 
 export default function MusicApp(props: MusicAppProps) {
@@ -37,7 +38,7 @@ export default function MusicApp(props: MusicAppProps) {
   );
 }
 
-function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, initialKey }: MusicAppProps) {
+function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, initialKey, userName }: MusicAppProps) {
   const toast = useToast();
   const [hasKey, setHasKey] = useState(false);
   const [songs, setSongs] = useState<Song[]>(initialSongs);
@@ -231,12 +232,32 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     setCustomQueue(base);
   }
 
-  function play(song: Song) {
-    setCustomQueue(null);
-    const idx = libraryQueue.findIndex((s) => s.id === song.id);
-    if (idx >= 0) setCurrentIndex(idx);
+  function play(song: Song, context?: Song[]) {
+    if (context && context.length > 0) {
+      const idx = context.findIndex((s) => s.id === song.id);
+      setCustomQueue(context);
+      setCurrentIndex(idx >= 0 ? idx : 0);
+    } else {
+      setCustomQueue(null);
+      const idx = libraryQueue.findIndex((s) => s.id === song.id);
+      if (idx >= 0) setCurrentIndex(idx);
+    }
     if (typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
       window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: song.id }));
+    }
+  }
+
+  function shuffleList(list: Song[]) {
+    if (list.length === 0) return;
+    const copy = [...list];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    setCustomQueue(copy);
+    setCurrentIndex(0);
+    if (typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
+      window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: copy[0].id }));
     }
   }
 
@@ -549,9 +570,13 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               songs={openGroup.songs}
               view={view}
               playlist={openGroup.name}
+              subtitle={openGroup.detail}
+              userName={userName}
               currentId={current?.id}
               playing={isPlayingCurrent}
               onPlay={play}
+              onPlayAll={playAlbum}
+              onShuffleList={shuffleList}
               onEdit={setEditing}
               onDelete={setDeleting}
               onEnrich={(s) => void handleEnrich(s)}
@@ -562,6 +587,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               favoriteIds={favoriteIds}
               onToggleFavorite={(s) => void handleToggleFavorite(s)}
               onClearPlaylist={() => setOpenGroup(null)}
+              onBack={() => setOpenGroup(null)}
             />
           ) : (view === "albums" || view === "artists") && !playlist ? (
             <GroupGrid
@@ -574,9 +600,12 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               songs={visibleSongs}
               view={view}
               playlist={playlist}
+              userName={userName}
               currentId={current?.id}
               playing={isPlayingCurrent}
               onPlay={play}
+              onPlayAll={playAlbum}
+              onShuffleList={shuffleList}
               onEdit={setEditing}
               onDelete={setDeleting}
               onEnrich={(s) => void handleEnrich(s)}
@@ -594,6 +623,11 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onClearPlaylist={() => {
                 setPlaylist(null);
                 setOpenGroup(null);
+              }}
+              onBack={() => {
+                setPlaylist(null);
+                setOpenGroup(null);
+                setView("library");
               }}
             />
           )}

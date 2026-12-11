@@ -75,6 +75,7 @@ export default async function Page({
         generatedAt={catalog.generatedAt}
         authRequired={authRequired}
         initialKey={typeof key === 'string' ? key : ''}
+        userName={activeUser.displayName || activeUser.username}
       />
     </ProfileGate>
   );
