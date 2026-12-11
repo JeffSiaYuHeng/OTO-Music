@@ -110,6 +110,36 @@ export default function FullscreenPlayer({
   const [menuNotice, setMenuNotice] = useState<string | null>(null);
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const mobileActiveLineRef = useRef<HTMLButtonElement | null>(null);
+  const mobileSheetRef = useRef<HTMLDivElement | null>(null);
+  const [entered, setEntered] = useState(false);
+  const [dragY, setDragY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [dismissingByDrag, setDismissingByDrag] = useState(false);
+  const suppressHandleClickRef = useRef(false);
+  const dragRef = useRef<{
+    active: boolean;
+    locked: boolean;
+    fromHandle: boolean;
+    startX: number;
+    startY: number;
+    startTime: number;
+    lastDy: number;
+    scrollableEl: HTMLElement | null;
+  }>({
+    active: false,
+    locked: false,
+    fromHandle: false,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    lastDy: 0,
+    scrollableEl: null,
+  });
+
+  useEffect(() => {
+    const t = setTimeout(() => setEntered(true), 360);
+    return () => clearTimeout(t);
+  }, []);
 
   const requestClose = useCallback(() => {
     if (closing) return;
@@ -246,6 +276,175 @@ export default function FullscreenPlayer({
     onSeek(ratio * duration);
   }
 
+  const finishDrag = useCallback(() => {
+    const d = dragRef.current;
+    if (!d.active) return;
+    const wasLocked = d.locked;
+    const dy = d.lastDy;
+    const elapsed = Math.max(1, Date.now() - d.startTime);
+    const velocity = dy / elapsed;
+
+    d.active = false;
+    d.locked = false;
+    d.scrollableEl = null;
+
+    if (!wasLocked) {
+      setIsDragging(false);
+      setDragY(0);
+      return;
+    }
+
+    suppressHandleClickRef.current = true;
+    setTimeout(() => {
+      suppressHandleClickRef.current = false;
+    }, 80);
+
+    const dismissThreshold = Math.min(120, Math.round(window.innerHeight * 0.18));
+    if (dy > dismissThreshold || (dy > 42 && velocity > 0.45)) {
+      setMenuOpen(false);
+      setIsDragging(false);
+      setDismissingByDrag(true);
+      setDragY(window.innerHeight);
+      setTimeout(() => onClose(), 220);
+    } else {
+      setIsDragging(false);
+      setDragY(0);
+    }
+  }, [onClose]);
+
+  useEffect(() => {
+    const sheet = mobileSheetRef.current;
+    if (!sheet) return;
+
+    const findScrollableParent = (node: HTMLElement | null): HTMLElement | null => {
+      let cur = node;
+      while (cur && cur !== sheet) {
+        const style = window.getComputedStyle(cur);
+        if (
+          (style.overflowY === "auto" || style.overflowY === "scroll") &&
+          cur.scrollHeight > cur.clientHeight + 2
+        ) {
+          return cur;
+        }
+        cur = cur.parentElement;
+      }
+      return null;
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || closing || dismissingByDrag) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      // Never intercept sliders or text inputs
+      if (target.closest('[role="slider"], input, select, textarea, [data-no-sheet-drag="true"]')) return;
+
+      const fromHandle = Boolean(target.closest('[data-drag-handle="true"]'));
+      const scrollableEl = fromHandle ? null : findScrollableParent(target);
+      // If inside a scrolled list that is not at the very top, let normal scrolling happen
+      if (scrollableEl && scrollableEl.scrollTop > 2) return;
+
+      const touch = e.touches[0];
+      dragRef.current = {
+        active: true,
+        locked: false,
+        fromHandle,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startTime: Date.now(),
+        lastDy: 0,
+        scrollableEl,
+      };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const d = dragRef.current;
+      if (!d.active || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - d.startX;
+      const dy = touch.clientY - d.startY;
+
+      if (!d.locked) {
+        if (dy < -6) {
+          // Swiping upward: abort dismiss drag so inner scrolling works normally
+          d.active = false;
+          return;
+        }
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+          // Horizontal gesture: abort dismiss drag
+          d.active = false;
+          return;
+        }
+        if (dy > 8 && dy > Math.abs(dx) * 1.15) {
+          if (d.scrollableEl && d.scrollableEl.scrollTop > 2) {
+            d.active = false;
+            return;
+          }
+          d.locked = true;
+          setIsDragging(true);
+        } else {
+          return;
+        }
+      }
+
+      if (d.locked) {
+        e.preventDefault();
+        const clamped = Math.max(0, dy);
+        d.lastDy = clamped;
+        setDragY(clamped);
+      }
+    };
+
+    const onTouchEnd = () => finishDrag();
+
+    sheet.addEventListener("touchstart", onTouchStart, { passive: true });
+    sheet.addEventListener("touchmove", onTouchMove, { passive: false });
+    sheet.addEventListener("touchend", onTouchEnd, { passive: true });
+    sheet.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    return () => {
+      sheet.removeEventListener("touchstart", onTouchStart);
+      sheet.removeEventListener("touchmove", onTouchMove);
+      sheet.removeEventListener("touchend", onTouchEnd);
+      sheet.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [closing, dismissingByDrag, finishDrag]);
+
+  // Also support mouse pointer drag on the top handle bar (useful on narrow desktop/emulation)
+  const onHandlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === "touch" || closing || dismissingByDrag) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      active: true,
+      locked: false,
+      fromHandle: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: Date.now(),
+      lastDy: 0,
+      scrollableEl: null,
+    };
+  };
+
+  const onHandlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === "touch") return;
+    const d = dragRef.current;
+    if (!d.active) return;
+    const dy = e.clientY - d.startY;
+    if (!d.locked && dy > 6) {
+      d.locked = true;
+      setIsDragging(true);
+    }
+    if (d.locked) {
+      const clamped = Math.max(0, dy);
+      d.lastDy = clamped;
+      setDragY(clamped);
+    }
+  };
+
+  const onHandlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === "touch") return;
+    finishDrag();
+  };
+
   return (
     <div
       role="dialog"
@@ -255,7 +454,20 @@ export default function FullscreenPlayer({
       style={{
         animation: closing
           ? "oto-fs-out 230ms var(--ease-standard) forwards"
-          : "oto-fs-in 340ms var(--ease-enter) both",
+          : entered || isDragging || dragY > 0 || dismissingByDrag
+            ? "none"
+            : "oto-fs-in 340ms var(--ease-enter) both",
+        transform: isDragging || dragY > 0 || dismissingByDrag ? `translate3d(0, ${dragY}px, 0)` : undefined,
+        transition: isDragging
+          ? "none"
+          : dismissingByDrag
+            ? "transform 220ms cubic-bezier(0.32, 0.72, 0, 1), border-radius 220ms ease"
+            : entered
+              ? "transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 280ms ease"
+              : undefined,
+        borderRadius: isDragging || dragY > 0 || dismissingByDrag ? "24px 24px 0 0" : undefined,
+        overscrollBehavior: "contain",
+        willChange: isDragging || dismissingByDrag ? "transform" : undefined,
       }}
     >
       {/* Living Multi-Layer Ambient Color Mesh from Album Art */}
@@ -301,17 +513,31 @@ export default function FullscreenPlayer({
 
       {/* ==================== MOBILE LAYOUT (< 768px, iOS Apple Music Sheet) ==================== */}
       <div
-        className="relative z-10 flex min-h-0 flex-1 flex-col px-6 pb-6 pt-3 md:hidden"
-        style={{ paddingBottom: "max(20px, env(safe-area-inset-bottom))" }}
+        ref={mobileSheetRef}
+        className="relative z-10 flex min-h-0 flex-1 flex-col px-6 pb-6 md:hidden"
+        style={{
+          paddingTop: "max(12px, env(safe-area-inset-top))",
+          paddingBottom: "max(20px, env(safe-area-inset-bottom))",
+        }}
       >
-        {/* Top Drag Handle (tap to dismiss) */}
+        {/* Top Drag Handle (pull down OR tap to dismiss) */}
         <button
           type="button"
-          onClick={requestClose}
-          aria-label="Close player"
-          className="mx-auto mb-3 flex h-6 w-20 items-center justify-center"
+          data-drag-handle="true"
+          onPointerDown={onHandlePointerDown}
+          onPointerMove={onHandlePointerMove}
+          onPointerUp={onHandlePointerUp}
+          onPointerCancel={onHandlePointerUp}
+          onClick={() => {
+            if (!suppressHandleClickRef.current) requestClose();
+          }}
+          aria-label="Pull down or tap to close player"
+          className="-mx-6 mb-2 flex w-[calc(100%+3rem)] shrink-0 touch-none cursor-grab items-center justify-center py-2.5 active:cursor-grabbing"
         >
-          <span className="h-1 w-10 rounded-full bg-white/35" />
+          <span
+            className="h-1.5 w-11 rounded-full transition-colors"
+            style={{ backgroundColor: isDragging ? "rgba(255,255,255,0.65)" : "rgba(255,255,255,0.36)" }}
+          />
         </button>
 
         {mobileMode === "artwork" ? (
