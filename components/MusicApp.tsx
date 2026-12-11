@@ -413,7 +413,10 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   }
 
   const missingBinaries = Object.entries(binaries).filter(([, v]) => !v).map(([k]) => k);
-  const downloadActive = tasks.some((t) => t.status === "queued" || t.status === "running" || t.status === "downloading" || t.status === "tagging");
+  const activeDownloadCount = tasks.filter(
+    (t) => t.status === "queued" || t.status === "running" || t.status === "downloading" || t.status === "tagging",
+  ).length;
+  const downloadActive = activeDownloadCount > 0;
 
   const prevViewRef = useRef<LibraryView>("home");
   const [searchQuery, setSearchQuery] = useState("");
@@ -539,7 +542,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onLibraryChanged={() => void refreshLibrary()}
             />
           ) : view === "account" && !playlist ? (
-            <ProfileView />
+            <ProfileView onBack={() => setView("library")} />
           ) : view === "search" && !playlist && !openGroup ? (
             <SearchView
               songs={songs}
@@ -594,6 +597,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               songs={songs}
               mode={view === "albums" ? "albums" : "artists"}
               onOpenGroup={(group) => setOpenGroup(group)}
+              onBack={() => setView("library")}
             />
           ) : (
             <TrackList
@@ -677,6 +681,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
 
       <MobileBottomDock
         activeTab={mobileTab}
+        activeDownloads={activeDownloadCount}
         song={current}
         playing={isPlayingCurrent}
         devices={activeDevice.devices}

@@ -10,6 +10,7 @@ interface GroupGridProps {
   songs: Song[];
   mode: 'albums' | 'artists';
   onOpenGroup: (group: Group) => void;
+  onBack?: () => void;
 }
 
 /**
@@ -17,7 +18,7 @@ interface GroupGridProps {
  * group's track list, which is what makes the "Albums" and "Artists" sidebar
  * entries real rather than a renamed song list.
  */
-function GroupGrid({ songs, mode, onOpenGroup }: GroupGridProps) {
+function GroupGrid({ songs, mode, onOpenGroup, onBack }: GroupGridProps) {
   const [query, setQuery] = useState('');
 
   const groups = useMemo(() => {
@@ -27,8 +28,22 @@ function GroupGrid({ songs, mode, onOpenGroup }: GroupGridProps) {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="shrink-0 px-6 pb-3" style={{ paddingTop: 'max(var(--space-4), env(safe-area-inset-top))' }}>
-        <h1 className="t-title-1 mb-2 font-bold">{mode === 'albums' ? 'Albums' : 'Artists'}</h1>
+      <div className="shrink-0 px-4 pb-3 md:px-6" style={{ paddingTop: 'max(var(--space-4), env(safe-area-inset-top))' }}>
+        <div className="mb-2.5 flex items-center gap-3">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to Library"
+              className="press grid size-[40px] shrink-0 place-items-center rounded-full border border-white/[0.14] bg-white/[0.08] text-white/90 hover:bg-white/[0.14] md:hidden"
+            >
+              <svg className="size-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+            </button>
+          )}
+          <h1 className="t-title-1 font-bold">{mode === 'albums' ? 'Albums' : 'Artists'}</h1>
+        </div>
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -41,7 +56,7 @@ function GroupGrid({ songs, mode, onOpenGroup }: GroupGridProps) {
         </p>
       </div>
 
-      <div className="flex-1 overflow-y-auto scrollbar-thin px-6 pb-6">
+      <div className="flex-1 overflow-y-auto scrollbar-thin px-4 pb-6 md:px-6">
         <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 pb-32 md:pb-24" role="list">
           {groups.map((group) => (
             <li key={group.key} style={{ contentVisibility: 'auto', containIntrinsicSize: '180px 230px' }}>

@@ -73,7 +73,7 @@ function inviteUrlFor(token: string): string {
   return `${window.location.origin}/?invite=${token}`;
 }
 
-export default function ProfileView() {
+export default function ProfileView({ onBack }: { onBack?: () => void }) {
   const [me, setMe] = useState<Profile | null>(null);
   const [user, setUser] = useState<AccountUser | null>(null);
   const [authRequired, setAuthRequired] = useState(true);
@@ -389,15 +389,29 @@ export default function ProfileView() {
         style={{ paddingTop: 'max(var(--space-4), env(safe-area-inset-top))' }}
       >
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <h1 className="t-title-1 font-bold">{user ? user.displayName : 'Account'}</h1>
-            <p className="t-caption mt-0.5 text-label-3">
-              {user
-                ? `@${user.username} · ${user.role === 'admin' ? 'Admin' : 'Member'} · Isolated library`
-                : authRequired
-                  ? 'Signed in on this device'
-                  : 'Authentication is disabled on this server'}
-            </p>
+          <div className="flex min-w-0 items-center gap-3">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="Back to Library"
+                className="press grid size-[40px] shrink-0 place-items-center rounded-full border border-white/[0.14] bg-white/[0.08] text-white/90 hover:bg-white/[0.14] md:hidden"
+              >
+                <svg className="size-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+              </button>
+            )}
+            <div className="min-w-0">
+              <h1 className="t-title-1 truncate font-bold">{user ? user.displayName : 'Account'}</h1>
+              <p className="t-caption mt-0.5 truncate text-label-3">
+                {user
+                  ? `@${user.username} · ${user.role === 'admin' ? 'Admin' : 'Member'} · Isolated library`
+                  : authRequired
+                    ? 'Signed in on this device'
+                    : 'Authentication is disabled on this server'}
+              </p>
+            </div>
           </div>
           {user && (
             <span className="rounded-full bg-[color-mix(in_srgb,var(--tint)_16%,transparent)] px-2.5 py-1 t-caption-2 font-semibold text-accent-text">

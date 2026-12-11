@@ -10,6 +10,7 @@ export type MobileTab = "home" | "library" | "add" | "search";
 
 interface MobileBottomDockProps {
   activeTab: MobileTab;
+  activeDownloads?: number;
   song?: Song;
   playing: boolean;
   devices: DeviceInfo[];
@@ -29,6 +30,7 @@ interface MobileBottomDockProps {
  */
 function MobileBottomDock({
   activeTab,
+  activeDownloads = 0,
   song,
   playing,
   devices,
@@ -144,9 +146,17 @@ function MobileBottomDock({
           type="button"
           onClick={() => setCollapsed(false)}
           aria-label="Show navigation bar"
-          className="oto-glass press grid size-[52px] shrink-0 place-items-center rounded-full text-[var(--tint-text)]"
+          className="oto-glass press relative grid size-[52px] shrink-0 place-items-center rounded-full text-[var(--tint-text)]"
         >
           {activeTabObj.icon(true)}
+          {activeDownloads > 0 && (
+            <span
+              className="absolute right-0 top-0 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-[var(--tint)] px-1 text-[10px] font-bold leading-none text-white shadow-[0_2px_8px_rgba(250,45,72,0.55)]"
+              aria-label={`${activeDownloads} active downloads`}
+            >
+              {activeDownloads > 9 ? "9+" : activeDownloads}
+            </span>
+          )}
         </button>
 
         {song ? (
@@ -288,6 +298,7 @@ function MobileBottomDock({
         >
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
+            const showBadge = tab.id === "add" && activeDownloads > 0;
             return (
               <button
                 key={tab.id}
@@ -297,7 +308,18 @@ function MobileBottomDock({
                   active ? "bg-white/14 text-[var(--tint-text)]" : "text-white/75 hover:text-white"
                 }`}
               >
-                {tab.icon(active)}
+                <span className="relative inline-flex">
+                  {tab.icon(active)}
+                  {showBadge && (
+                    <span
+                      className="absolute -right-2.5 -top-1 flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-[var(--tint)] px-1 text-[9px] font-bold leading-none text-white shadow-[0_2px_6px_rgba(250,45,72,0.55)]"
+                      aria-label={`${activeDownloads} active downloads`}
+                    >
+                      <span className="absolute inset-0 animate-ping rounded-full bg-[var(--tint)] opacity-45" />
+                      <span className="relative">{activeDownloads > 9 ? "9+" : activeDownloads}</span>
+                    </span>
+                  )}
+                </span>
                 <span className="text-[10px] font-semibold leading-none">{tab.label}</span>
               </button>
             );

@@ -59,7 +59,7 @@ export default function SongGrid({ songs, currentId, onPlay, onEdit, onDelete, o
 
       {visible.length === 0 ? (
         <p className="t-body rounded-[var(--r-lg)] border border-dashed border-[var(--sep)] px-4 py-12 text-center text-label-3">
-          {songs.length === 0 ? 'Library is empty. Download or upload something.' : 'No tracks match that filter.'}
+          {songs.length === 0 ? 'Library is empty. Download songs from Add or Search.' : 'No tracks match that filter.'}
         </p>
       ) : (
         <ul
