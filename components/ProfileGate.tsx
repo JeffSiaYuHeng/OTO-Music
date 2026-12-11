@@ -10,6 +10,14 @@ interface ProfileState {
   user: { id: string; username: string; displayName: string; role: 'admin' | 'member'; hasPassword: boolean } | null;
 }
 
+interface InviteDetails {
+  valid: boolean;
+  kind: 'create' | 'reset';
+  username: string;
+  displayName: string;
+  expiresAt: number;
+}
+
 function detectClientInfo(): { name: string; platform: string } {
   if (typeof navigator === 'undefined') return { name: 'Web browser', platform: 'web' };
   const ua = navigator.userAgent || '';
@@ -22,8 +30,28 @@ function detectClientInfo(): { name: string; platform: string } {
   return { name: navigator.platform || 'Web browser', platform: 'web' };
 }
 
-export default function ProfileGate({ initialKey, children }: { initialKey?: string; children: React.ReactNode }) {
+export default function ProfileGate({
+  initialKey,
+  initialInvite,
+  children,
+}: {
+  initialKey?: string;
+  initialInvite?: string;
+  children: React.ReactNode;
+}) {
   const [state, setState] = useState<ProfileState | null>(null);
+  const [inviteToken, setInviteToken] = useState(initialInvite ?? '');
+  const [inviteInfo, setInviteInfo] = useState<InviteDetails | null>(null);
+  const [inviteError, setInviteError] = useState('');
+  const [inviteLoading, setInviteLoading] = useState(Boolean(initialInvite));
+
+  // Invite setup fields
+  const [setupUsername, setSetupUsername] = useState('');
+  const [setupDisplayName, setSetupDisplayName] = useState('');
+  const [setupPassword, setSetupPassword] = useState('');
+  const [setupConfirm, setSetupConfirm] = useState('');
+
+  // Standard sign-in fields
   const [mode, setMode] = useState<'password' | 'token'>('password');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -44,6 +72,29 @@ export default function ProfileGate({ initialKey, children }: { initialKey?: str
 
   useEffect(() => {
     const run = async () => {
+      // Handle one-time invite link first
+      if (inviteToken) {
+        setInviteLoading(true);
+        try {
+          const res = await fetch(`/api/invite?token=${encodeURIComponent(inviteToken)}`, { cache: 'no-store' });
+          const payload = await res.json();
+          if (res.ok && payload?.ok && payload?.data?.valid) {
+            const info = payload.data as InviteDetails;
+            setInviteInfo(info);
+            setSetupUsername(info.username);
+            setSetupDisplayName(info.displayName);
+          } else {
+            setInviteError(payload?.error ?? 'This invite link is invalid or expired.');
+          }
+        } catch {
+          setInviteError('Could not verify this invite link.');
+        } finally {
+          setInviteLoading(false);
+        }
+        await load();
+        return;
+      }
+
       if (initialKey) {
         try {
           const info = detectClientInfo();
@@ -54,7 +105,6 @@ export default function ProfileGate({ initialKey, children }: { initialKey?: str
             body: JSON.stringify({ token: initialKey, ...info }),
           });
           if (res.ok) {
-            // Clear localStorage key so cookie is the sole session credential
             setAccessKey('');
             const url = new URL(window.location.href);
             url.searchParams.delete('key');
@@ -68,7 +118,46 @@ export default function ProfileGate({ initialKey, children }: { initialKey?: str
       await load();
     };
     void run();
-  }, [initialKey, load]);
+  }, [initialKey, inviteToken, load]);
+
+  async function completeInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    if (setupPassword.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    if (setupPassword !== setupConfirm) {
+      setError('Passwords do not match.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const info = detectClientInfo();
+      const res = await fetch('/api/invite', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          token: inviteToken,
+          username: setupUsername.trim(),
+          displayName: setupDisplayName.trim(),
+          password: setupPassword,
+          ...info,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok || !payload.ok) throw new Error(payload.error ?? 'Setup failed');
+
+      setAccessKey('');
+      // Strip ?invite= from URL and reload into the user's fresh isolated library
+      window.location.replace('/');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Setup failed');
+      setBusy(false);
+    }
+  }
 
   async function signIn(e?: React.FormEvent) {
     e?.preventDefault();
@@ -90,9 +179,7 @@ export default function ProfileGate({ initialKey, children }: { initialKey?: str
       const payload = await res.json();
       if (!res.ok || !payload.ok) throw new Error(payload.error ?? 'Sign-in failed');
 
-      // Always clear any stale access key in localStorage so cookie governs identity
       setAccessKey('');
-      // Full reload so SSR renders this exact user's isolated library & playlists
       window.location.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed');
@@ -100,10 +187,137 @@ export default function ProfileGate({ initialKey, children }: { initialKey?: str
     }
   }
 
-  if (!state) {
+  function dismissInvite() {
+    setInviteToken('');
+    setInviteInfo(null);
+    setInviteError('');
+    setError('');
+    const url = new URL(window.location.href);
+    url.searchParams.delete('invite');
+    window.history.replaceState({}, '', url.pathname + url.search);
+  }
+
+  if (!state || inviteLoading) {
     return (
       <div className="grid min-h-dvh place-items-center bg-base">
         <p className="t-footnote text-label-3">Loading…</p>
+      </div>
+    );
+  }
+
+  // First-time invite link onboarding screen (shown whenever an ?invite= URL is opened)
+  if (inviteToken) {
+    if (inviteError || !inviteInfo) {
+      return (
+        <div className="grid min-h-dvh place-items-center bg-base px-6">
+          <div className="w-full max-w-sm rounded-[var(--r-xl)] border border-[var(--sep)] bg-surface p-6 text-center">
+            <div className="mx-auto grid size-10 place-items-center rounded-[var(--r-md)] bg-[color-mix(in_srgb,var(--danger)_16%,transparent)] text-[var(--danger)] font-bold">!</div>
+            <h1 className="t-title-2 mt-4 font-bold">Invite link unavailable</h1>
+            <p className="t-subheadline mt-2 text-label-3">{inviteError || 'This invite link is invalid or expired.'}</p>
+            <button
+              type="button"
+              onClick={dismissInvite}
+              className="press t-body mt-5 w-full rounded-[var(--r-md)] bg-accent py-2.5 font-semibold text-on-accent"
+            >
+              Go to Sign In
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    const isReset = inviteInfo.kind === 'reset';
+    return (
+      <div className="grid min-h-dvh place-items-center bg-base px-6 py-8">
+        <form onSubmit={(e) => void completeInvite(e)} className="w-full max-w-sm rounded-[var(--r-xl)] border border-[var(--sep)] bg-surface p-6">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-9 place-items-center rounded-[var(--r-md)] bg-accent text-on-accent font-bold">♪</span>
+            <div>
+              <h1 className="t-title-2 font-bold leading-tight">
+                {isReset ? 'Reset your password' : `Welcome, ${inviteInfo.displayName}`}
+              </h1>
+              <p className="t-caption text-label-3">
+                {isReset
+                  ? `Set a new password for @${inviteInfo.username}`
+                  : 'Create your password to open your private OTO Music library'}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-6 space-y-3.5">
+            {!isReset && (
+              <>
+                <label className="block">
+                  <span className="t-caption mb-1.5 block text-label-2">Display name</span>
+                  <input
+                    value={setupDisplayName}
+                    onChange={(e) => setSetupDisplayName(e.target.value)}
+                    type="text"
+                    maxLength={40}
+                    className="t-body w-full rounded-[var(--r-md)] border border-[var(--sep)] bg-surface-2 px-3 py-2.5 outline-none focus:border-[var(--tint)]"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="t-caption mb-1.5 block text-label-2">Username (for future sign-ins)</span>
+                  <input
+                    value={setupUsername}
+                    onChange={(e) => setSetupUsername(e.target.value)}
+                    type="text"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    maxLength={32}
+                    className="t-body w-full rounded-[var(--r-md)] border border-[var(--sep)] bg-surface-2 px-3 py-2.5 outline-none focus:border-[var(--tint)]"
+                  />
+                </label>
+              </>
+            )}
+
+            <label className="block">
+              <span className="t-caption mb-1.5 block text-label-2">Choose your password</span>
+              <input
+                value={setupPassword}
+                onChange={(e) => setSetupPassword(e.target.value)}
+                type="password"
+                autoComplete="new-password"
+                placeholder="At least 6 characters"
+                className="t-body w-full rounded-[var(--r-md)] border border-[var(--sep)] bg-surface-2 px-3 py-2.5 outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
+              />
+            </label>
+
+            <label className="block">
+              <span className="t-caption mb-1.5 block text-label-2">Confirm password</span>
+              <input
+                value={setupConfirm}
+                onChange={(e) => setSetupConfirm(e.target.value)}
+                type="password"
+                autoComplete="new-password"
+                placeholder="Re-enter your password"
+                className="t-body w-full rounded-[var(--r-md)] border border-[var(--sep)] bg-surface-2 px-3 py-2.5 outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
+              />
+            </label>
+          </div>
+
+          {error && (
+            <p role="alert" className="t-caption mt-3 text-[var(--danger)]">
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy || setupPassword.length < 6 || !setupConfirm || (!isReset && !setupUsername.trim())}
+            className="press t-body mt-5 w-full rounded-[var(--r-md)] bg-accent py-2.5 font-semibold text-on-accent disabled:opacity-40"
+          >
+            {busy ? 'Setting up…' : isReset ? 'Update password & sign in' : 'Set password & enter library'}
+          </button>
+
+          <p className="t-caption-2 mt-3 text-center text-label-3">
+            This setup link works once and signs this device in automatically.
+          </p>
+        </form>
       </div>
     );
   }

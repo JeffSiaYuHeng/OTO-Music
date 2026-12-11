@@ -20,6 +20,17 @@ interface AccountUser {
   hasPassword: boolean;
   createdAt: number;
   songCount?: number;
+  sessionCount?: number;
+}
+
+interface PendingInvite {
+  token: string;
+  kind: 'create' | 'reset';
+  targetUserId?: string;
+  username: string;
+  displayName: string;
+  createdAt: number;
+  expiresAt: number;
 }
 
 interface Device {
@@ -49,6 +60,19 @@ function ago(ms: number): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
+function expiresIn(ms: number): string {
+  const diff = ms - Date.now();
+  if (diff <= 0) return 'expired';
+  const hours = Math.ceil(diff / 3_600_000);
+  if (hours < 24) return `${hours}h left`;
+  return `${Math.ceil(hours / 24)}d left`;
+}
+
+function inviteUrlFor(token: string): string {
+  if (typeof window === 'undefined') return `/?invite=${token}`;
+  return `${window.location.origin}/?invite=${token}`;
+}
+
 export default function ProfileView() {
   const [me, setMe] = useState<Profile | null>(null);
   const [user, setUser] = useState<AccountUser | null>(null);
@@ -56,7 +80,19 @@ export default function ProfileView() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
+
+  // Admin state
   const [familyUsers, setFamilyUsers] = useState<AccountUser[]>([]);
+  const [invites, setInvites] = useState<PendingInvite[]>([]);
+  const [latestInviteUrl, setLatestInviteUrl] = useState('');
+  const [copiedToken, setCopiedToken] = useState('');
+
+  // Invite form (default) + optional direct create
+  const [inviteUsername, setInviteUsername] = useState('');
+  const [inviteDisplayName, setInviteDisplayName] = useState('');
+  const [directPassword, setDirectPassword] = useState('');
+  const [showDirectPassword, setShowDirectPassword] = useState(false);
+  const [creatingInvite, setCreatingInvite] = useState(false);
 
   // Device rename
   const [draftName, setDraftName] = useState('');
@@ -68,14 +104,6 @@ export default function ProfileView() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [savingAccount, setSavingAccount] = useState(false);
-
-  // Admin: create family member
-  const [newUsername, setNewUsername] = useState('');
-  const [newDisplayName, setNewDisplayName] = useState('');
-  const [newMemberPassword, setNewMemberPassword] = useState('');
-  const [creatingMember, setCreatingMember] = useState(false);
-  const [resetTargetId, setResetTargetId] = useState<string | null>(null);
-  const [resetPasswordVal, setResetPasswordVal] = useState('');
 
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -110,8 +138,10 @@ export default function ProfileView() {
         const usersRes = await fetch('/api/users', { cache: 'no-store', credentials: 'same-origin' });
         const usersData = (await usersRes.json())?.data;
         setFamilyUsers(usersData?.users ?? []);
+        setInvites(usersData?.invites ?? []);
       } else {
         setFamilyUsers([]);
+        setInvites([]);
       }
     } catch {
       setError('Could not load your account.');
@@ -121,6 +151,16 @@ export default function ProfileView() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function copyText(text: string, marker: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedToken(marker);
+      setTimeout(() => setCopiedToken((curr) => (curr === marker ? '' : curr)), 2200);
+    } catch {
+      setMessage(`Copy this link: ${text}`);
+    }
+  }
 
   async function renameDevice() {
     const name = draftName.trim();
@@ -188,10 +228,60 @@ export default function ProfileView() {
     }
   }
 
-  async function createMember(e: React.FormEvent) {
+  async function submitNewUser(e: React.FormEvent) {
     e.preventDefault();
-    if (!newUsername.trim() || !newMemberPassword) return;
-    setCreatingMember(true);
+    if (!inviteUsername.trim()) return;
+    setCreatingInvite(true);
+    setError('');
+    setMessage('');
+    try {
+      if (showDirectPassword) {
+        const res = await fetch('/api/users', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            mode: 'direct',
+            username: inviteUsername.trim(),
+            displayName: inviteDisplayName.trim() || inviteUsername.trim(),
+            password: directPassword,
+          }),
+        });
+        const payload = await res.json();
+        if (!res.ok || !payload.ok) throw new Error(payload.error ?? 'Could not create account');
+        setInviteUsername('');
+        setInviteDisplayName('');
+        setDirectPassword('');
+        setMessage(`Created account @${payload.data.user.username}.`);
+      } else {
+        const res = await fetch('/api/users', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            mode: 'invite',
+            username: inviteUsername.trim(),
+            displayName: inviteDisplayName.trim() || inviteUsername.trim(),
+          }),
+        });
+        const payload = await res.json();
+        if (!res.ok || !payload.ok) throw new Error(payload.error ?? 'Could not create invite link');
+        const url = inviteUrlFor(payload.data.invite.token);
+        setLatestInviteUrl(url);
+        setInviteUsername('');
+        setInviteDisplayName('');
+        setMessage(`First-time setup link ready for ${payload.data.invite.displayName}. Send it so they can set their own password.`);
+        await copyText(url, 'latest');
+      }
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setCreatingInvite(false);
+    }
+  }
+
+  async function createResetLink(acct: AccountUser) {
     setError('');
     setMessage('');
     try {
@@ -199,62 +289,72 @@ export default function ProfileView() {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({
-          username: newUsername.trim(),
-          displayName: newDisplayName.trim() || newUsername.trim(),
-          password: newMemberPassword,
-        }),
+        body: JSON.stringify({ mode: 'reset-invite', id: acct.id }),
       });
       const payload = await res.json();
-      if (!res.ok || !payload.ok) throw new Error(payload.error ?? 'Could not create account');
-      setNewUsername('');
-      setNewDisplayName('');
-      setNewMemberPassword('');
-      setMessage(`Created isolated account @${payload.data.user.username}.`);
+      if (!res.ok || !payload.ok) throw new Error(payload.error ?? 'Could not create reset link');
+      const url = inviteUrlFor(payload.data.invite.token);
+      setLatestInviteUrl(url);
+      setMessage(`One-time password reset link generated for @${acct.username}.`);
+      await copyText(url, 'latest');
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create account');
-    } finally {
-      setCreatingMember(false);
+      setError(err instanceof Error ? err.message : 'Could not create reset link');
     }
   }
 
-  async function resetMemberPassword(id: string) {
-    if (!resetPasswordVal) return;
+  async function revokeInviteLink(token: string) {
     setError('');
     setMessage('');
     try {
-      const res = await fetch('/api/users', {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
+      const res = await fetch(`/api/users?invite=${encodeURIComponent(token)}`, {
+        method: 'DELETE',
         credentials: 'same-origin',
-        body: JSON.stringify({ id, password: resetPasswordVal }),
       });
       const payload = await res.json();
-      if (!res.ok || !payload.ok) throw new Error(payload.error ?? 'Password reset failed');
-      setResetTargetId(null);
-      setResetPasswordVal('');
-      setMessage(`Password updated for @${payload.data.user.username}.`);
+      if (!res.ok || !payload.ok) throw new Error(payload.error ?? 'Revoke failed');
+      setMessage('Invite link revoked.');
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Password reset failed');
+      setError(err instanceof Error ? err.message : 'Revoke failed');
     }
   }
 
-  async function removeMember(u: AccountUser) {
-    if (!window.confirm(`Remove account "${u.displayName}" (@${u.username})? Their audio files will be kept on disk unless manually deleted.`)) {
+  async function signOutMemberDevices(acct: AccountUser) {
+    setError('');
+    setMessage('');
+    try {
+      const res = await fetch(`/api/users?id=${encodeURIComponent(acct.id)}&revokeSessionsOnly=1`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      const payload = await res.json();
+      if (!res.ok || !payload.ok) throw new Error(payload.error ?? 'Failed');
+      setMessage(`Signed out all devices for @${acct.username}.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed');
+    }
+  }
+
+  async function removeMember(acct: AccountUser) {
+    if (
+      !window.confirm(
+        `Remove account "${acct.displayName}" (@${acct.username})? Their audio files remain safely on disk unless manually deleted.`,
+      )
+    ) {
       return;
     }
     setError('');
     setMessage('');
     try {
-      const res = await fetch(`/api/users?id=${encodeURIComponent(u.id)}`, {
+      const res = await fetch(`/api/users?id=${encodeURIComponent(acct.id)}`, {
         method: 'DELETE',
         credentials: 'same-origin',
       });
       const payload = await res.json();
       if (!res.ok || !payload.ok) throw new Error(payload.error ?? 'Remove failed');
-      setMessage(`Removed @${u.username}.`);
+      setMessage(`Removed @${acct.username}.`);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Remove failed');
@@ -308,17 +408,210 @@ export default function ProfileView() {
       </header>
 
       <div className="flex-1 overflow-y-auto scrollbar-thin px-4 py-4 pb-32 md:px-6">
-        {message && <p className="t-caption mb-3 rounded-[var(--r-sm)] bg-[color-mix(in_srgb,var(--success)_12%,transparent)] px-3 py-2 text-[var(--success)]">{message}</p>}
+        {message && (
+          <p className="t-caption mb-3 rounded-[var(--r-sm)] bg-[color-mix(in_srgb,var(--success)_12%,transparent)] px-3 py-2 text-[var(--success)]">
+            {message}
+          </p>
+        )}
         {error && (
-          <p role="alert" className="t-caption mb-3 rounded-[var(--r-sm)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] px-3 py-2 text-[var(--danger)]">
+          <p
+            role="alert"
+            className="t-caption mb-3 rounded-[var(--r-sm)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] px-3 py-2 text-[var(--danger)]"
+          >
             {error}
           </p>
         )}
 
-        {/* Account credentials */}
+        {/* Admin Section: User Management & First-Time Invite Links */}
+        {user?.role === 'admin' && (
+          <div className="mb-4 rounded-[var(--r-lg)] border border-[color-mix(in_srgb,var(--tint)_35%,var(--sep))] bg-surface p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="t-title-3 font-semibold">Admin · User Management</h2>
+                <p className="t-caption mt-0.5 text-label-3">
+                  Send a one-time invite URL so someone can set their own password and get a private library where they can download songs.
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--tint)_16%,transparent)] px-2 py-0.5 t-caption-2 font-semibold text-accent-text">
+                Admin
+              </span>
+            </div>
+
+            {/* Freshly generated link callout */}
+            {latestInviteUrl && (
+              <div className="mt-3 rounded-[var(--r-md)] border border-[color-mix(in_srgb,var(--tint)_40%,transparent)] bg-[color-mix(in_srgb,var(--tint)_10%,transparent)] p-3">
+                <p className="t-caption font-semibold text-label">Share this one-time setup link</p>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <input
+                    readOnly
+                    value={latestInviteUrl}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="t-caption min-w-0 flex-1 rounded-[var(--r-xs)] border border-[var(--sep)] bg-surface-2 px-2.5 py-1.5 font-mono text-label outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void copyText(latestInviteUrl, 'latest')}
+                    className="press t-caption shrink-0 rounded-[var(--r-xs)] bg-accent px-3 py-1.5 font-semibold text-on-accent"
+                  >
+                    {copiedToken === 'latest' ? 'Copied!' : 'Copy Link'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Invite / Add user form */}
+            <form onSubmit={(e) => void submitNewUser(e)} className="mt-4 rounded-[var(--r-md)] border border-[var(--sep)] bg-surface-2/40 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="t-caption font-semibold text-label-2">
+                  {showDirectPassword ? 'Create account with password' : 'Invite new user (self-set password link)'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowDirectPassword((v) => !v)}
+                  className="t-caption-2 text-accent-text hover:underline"
+                >
+                  {showDirectPassword ? 'Use invite link instead' : 'Or set password directly'}
+                </button>
+              </div>
+              <div className={`mt-2.5 grid gap-2 ${showDirectPassword ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+                <input
+                  value={inviteDisplayName}
+                  onChange={(e) => setInviteDisplayName(e.target.value)}
+                  placeholder="Name (e.g. Sister)"
+                  className="t-subheadline rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-3 py-2 outline-none focus:border-[var(--tint)]"
+                />
+                <input
+                  value={inviteUsername}
+                  onChange={(e) => setInviteUsername(e.target.value)}
+                  placeholder="Username (e.g. sister)"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="t-subheadline rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-3 py-2 outline-none focus:border-[var(--tint)]"
+                />
+                {showDirectPassword && (
+                  <input
+                    value={directPassword}
+                    onChange={(e) => setDirectPassword(e.target.value)}
+                    type="password"
+                    placeholder="Password (min 6 chars)"
+                    className="t-subheadline rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-3 py-2 outline-none focus:border-[var(--tint)]"
+                  />
+                )}
+              </div>
+              <button
+                type="submit"
+                disabled={
+                  creatingInvite ||
+                  !inviteUsername.trim() ||
+                  (showDirectPassword && directPassword.length < 6)
+                }
+                className="press t-caption mt-2.5 rounded-[var(--r-sm)] bg-accent px-4 py-2 font-semibold text-on-accent disabled:opacity-40"
+              >
+                {creatingInvite
+                  ? 'Working…'
+                  : showDirectPassword
+                    ? 'Create account'
+                    : 'Generate Invite Link'}
+              </button>
+            </form>
+
+            {/* Pending Invites */}
+            {invites.length > 0 && (
+              <div className="mt-4">
+                <p className="t-caption font-semibold text-label-2">Pending one-time links</p>
+                <ul className="mt-2 space-y-1.5" role="list">
+                  {invites.map((inv) => {
+                    const url = inviteUrlFor(inv.token);
+                    return (
+                      <li
+                        key={inv.token}
+                        className="flex flex-wrap items-center gap-2 rounded-[var(--r-sm)] border border-[var(--sep)] px-3 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="t-subheadline truncate">
+                            {inv.displayName} <span className="text-label-3">@{inv.username}</span>
+                          </p>
+                          <p className="t-caption text-label-3">
+                            {inv.kind === 'reset' ? 'Password reset' : 'First-time setup'} · {expiresIn(inv.expiresAt)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void copyText(url, inv.token)}
+                          className="press t-caption rounded-[var(--r-xs)] border border-[var(--sep)] px-2.5 py-1 text-label-2 hover:text-label"
+                        >
+                          {copiedToken === inv.token ? 'Copied!' : 'Copy URL'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void revokeInviteLink(inv.token)}
+                          className="press t-caption rounded-[var(--r-xs)] px-2 py-1 text-[var(--danger)] hover:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)]"
+                        >
+                          Revoke
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
+            {/* Active Accounts */}
+            <div className="mt-4">
+              <p className="t-caption font-semibold text-label-2">Accounts ({familyUsers.length})</p>
+              <ul className="mt-2 space-y-2" role="list">
+                {familyUsers.map((acct) => (
+                  <li key={acct.id} className="rounded-[var(--r-sm)] border border-[var(--sep)] px-3 py-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="t-subheadline font-medium truncate">
+                          {acct.displayName}{' '}
+                          <span className="text-label-3 font-normal">@{acct.username}</span>
+                        </p>
+                        <p className="t-caption text-label-3">
+                          {acct.role === 'admin' ? 'Admin' : 'Member'} · {acct.songCount ?? 0} songs · {acct.sessionCount ?? 0} active sessions
+                        </p>
+                      </div>
+                      {acct.role !== 'admin' && (
+                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void createResetLink(acct)}
+                            className="press t-caption rounded-[var(--r-xs)] border border-[var(--sep)] px-2 py-1 text-label-2 hover:text-label"
+                          >
+                            Reset Link
+                          </button>
+                          {(acct.sessionCount ?? 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => void signOutMemberDevices(acct)}
+                              className="press t-caption rounded-[var(--r-xs)] border border-[var(--sep)] px-2 py-1 text-label-2 hover:text-label"
+                            >
+                              Sign Out All
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void removeMember(acct)}
+                            className="press t-caption rounded-[var(--r-xs)] px-2 py-1 text-[var(--danger)] hover:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)]"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+
+        {/* Own account credentials */}
         {user && (
           <form onSubmit={(e) => void saveAccount(e)} className="rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
-            <h2 className="t-title-3 font-semibold">Login & Password</h2>
+            <h2 className="t-title-3 font-semibold">My Login & Password</h2>
             {!user.hasPassword && (
               <p className="t-caption mt-1 text-[var(--warning)]">
                 Set a username and password so you can sign in cleanly without the access token.
@@ -348,13 +641,13 @@ export default function ProfileView() {
               </label>
               {user.hasPassword && (
                 <label className="block">
-                  <span className="t-caption mb-1 block text-label-2">Current password (to change password)</span>
+                  <span className="t-caption mb-1 block text-label-2">Current password</span>
                   <input
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     type="password"
                     autoComplete="current-password"
-                    placeholder="Leave blank if unchanged"
+                    placeholder="Required to change password"
                     className="t-subheadline w-full rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-3 py-2 outline-none focus:border-[var(--tint)]"
                   />
                 </label>
@@ -376,112 +669,9 @@ export default function ProfileView() {
               disabled={savingAccount}
               className="press t-caption mt-3 rounded-[var(--r-sm)] bg-accent px-4 py-2 font-semibold text-on-accent disabled:opacity-40"
             >
-              {savingAccount ? 'Saving…' : 'Save account'}
+              {savingAccount ? 'Saving…' : 'Save my account'}
             </button>
           </form>
-        )}
-
-        {/* Admin: Family Accounts */}
-        {user?.role === 'admin' && (
-          <div className="mt-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
-            <h2 className="t-title-3 font-semibold">Accounts & Isolated Libraries</h2>
-            <p className="t-caption mt-1 text-label-3">
-              Each account has its own private songs folder, playlists, favourites, downloads, and playback room.
-            </p>
-
-            <ul className="mt-3 space-y-2" role="list">
-              {familyUsers.map((acct) => (
-                <li key={acct.id} className="rounded-[var(--r-sm)] border border-[var(--sep)] px-3 py-2.5">
-                  <div className="flex items-center gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="t-subheadline font-medium truncate">
-                        {acct.displayName}{' '}
-                        <span className="text-label-3 font-normal">@{acct.username}</span>
-                      </p>
-                      <p className="t-caption text-label-3">
-                        {acct.role === 'admin' ? 'Admin' : 'Member'} · {acct.songCount ?? 0} songs
-                      </p>
-                    </div>
-                    {acct.role !== 'admin' && (
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setResetTargetId(resetTargetId === acct.id ? null : acct.id);
-                            setResetPasswordVal('');
-                          }}
-                          className="press t-caption rounded-[var(--r-xs)] border border-[var(--sep)] px-2 py-1 text-label-2 hover:text-label"
-                        >
-                          Reset PW
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void removeMember(acct)}
-                          className="press t-caption rounded-[var(--r-xs)] px-2 py-1 text-[var(--danger)] hover:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)]"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  {resetTargetId === acct.id && (
-                    <div className="mt-2 flex gap-2">
-                      <input
-                        type="password"
-                        value={resetPasswordVal}
-                        onChange={(e) => setResetPasswordVal(e.target.value)}
-                        placeholder="New password (min 6 chars)"
-                        className="t-caption min-w-0 flex-1 rounded-[var(--r-xs)] border border-[var(--sep)] bg-surface-2 px-2.5 py-1.5 outline-none focus:border-[var(--tint)]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void resetMemberPassword(acct.id)}
-                        disabled={resetPasswordVal.length < 6}
-                        className="press t-caption rounded-[var(--r-xs)] bg-accent px-3 py-1.5 font-semibold text-on-accent disabled:opacity-40"
-                      >
-                        Set
-                      </button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-
-            <form onSubmit={(e) => void createMember(e)} className="mt-4 border-t border-[var(--sep)] pt-4">
-              <p className="t-caption font-semibold text-label-2">Add new account</p>
-              <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                <input
-                  value={newUsername}
-                  onChange={(e) => setNewUsername(e.target.value)}
-                  placeholder="Username (e.g. sister)"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  className="t-subheadline rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-3 py-2 outline-none focus:border-[var(--tint)]"
-                />
-                <input
-                  value={newDisplayName}
-                  onChange={(e) => setNewDisplayName(e.target.value)}
-                  placeholder="Display name"
-                  className="t-subheadline rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-3 py-2 outline-none focus:border-[var(--tint)]"
-                />
-                <input
-                  value={newMemberPassword}
-                  onChange={(e) => setNewMemberPassword(e.target.value)}
-                  type="password"
-                  placeholder="Password (min 6 chars)"
-                  className="t-subheadline rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-3 py-2 outline-none focus:border-[var(--tint)]"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={creatingMember || !newUsername.trim() || newMemberPassword.length < 6}
-                className="press t-caption mt-2.5 rounded-[var(--r-sm)] bg-accent px-4 py-2 font-semibold text-on-accent disabled:opacity-40"
-              >
-                {creatingMember ? 'Creating…' : 'Create account'}
-              </button>
-            </form>
-          </div>
         )}
 
         {/* This device */}

@@ -8,7 +8,7 @@ export const AUTH_COOKIE = 'oto_key';
 export const PROFILE_COOKIE = 'oto_profile';
 export const AUTH_HEADER = 'x-oto-key';
 
-const PUBLIC_PATHS = new Set(['/api/health', '/api/profile']);
+const PUBLIC_PATHS = new Set(['/api/health', '/api/profile', '/api/invite']);
 
 export function isHttpsRequest(req: Request, url?: URL): boolean {
   const proto = req.headers.get('x-forwarded-proto');

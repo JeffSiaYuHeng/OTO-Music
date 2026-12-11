@@ -15,9 +15,9 @@ export const dynamic = 'force-dynamic';
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ key?: string }>;
+  searchParams: Promise<{ key?: string; invite?: string }>;
 }) {
-  const { key } = await searchParams;
+  const { key, invite } = await searchParams;
   const authRequired = isAuthEnabled();
   const cookieStore = await cookies();
   const cookieHeader = cookieStore
@@ -31,7 +31,7 @@ export default async function Page({
   // Never serialize library data into SSR HTML for unauthenticated visitors.
   if (!activeUser) {
     return (
-      <ProfileGate initialKey={typeof key === 'string' ? key : ''}>
+      <ProfileGate initialKey={typeof key === 'string' ? key : ''} initialInvite={typeof invite === 'string' ? invite : ''}>
         <MusicApp
           initialSongs={[]}
           playlists={{}}
@@ -54,7 +54,7 @@ export default async function Page({
     : catalog.songs;
 
   return (
-    <ProfileGate initialKey={typeof key === 'string' ? key : ''}>
+    <ProfileGate initialKey={typeof key === 'string' ? key : ''} initialInvite={typeof invite === 'string' ? invite : ''}>
       <MusicApp
         initialSongs={songs}
         playlists={playlists}

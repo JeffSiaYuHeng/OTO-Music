@@ -11,6 +11,7 @@ import {
   verifyPassword,
 } from '../src/core/users';
 import { checkAuth, isValidToken, requiresAuth } from '../src/core/auth';
+import { consumeInvite, createInvite, getInviteByToken, revokeInvite } from '../src/core/invites';
 import {
   getNowPlaying,
   issue,
@@ -131,4 +132,21 @@ test('player state and devices are strictly isolated per userId', () => {
 
   resetPlayer();
   resetDevices();
+});
+
+test('one-time invite tokens work once, then burn, and can be revoked', () => {
+  const inv = createInvite({ kind: 'create', username: 'unit_invite_user', displayName: 'Unit Invitee' });
+  assert.ok(inv.token.length >= 32);
+  assert.equal(getInviteByToken(inv.token)?.username, 'unit_invite_user');
+  assert.equal(getInviteByToken('invalid-token-0000000000000000'), null);
+
+  const consumed = consumeInvite(inv.token);
+  assert.equal(consumed?.username, 'unit_invite_user');
+  // Re-using the burned token must fail
+  assert.equal(getInviteByToken(inv.token), null);
+  assert.equal(consumeInvite(inv.token), null);
+
+  const inv2 = createInvite({ kind: 'create', username: 'unit_revoke_user', displayName: 'Revoke Me' });
+  assert.equal(revokeInvite(inv2.token), true);
+  assert.equal(getInviteByToken(inv2.token), null);
 });
