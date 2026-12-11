@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, fmtTime, getAccessKey } from "@/lib/client";
-import { previewController } from "@/lib/preview-player";
+import { previewController, type PreviewSnapshot } from "@/lib/preview-player";
 import { useLanguage } from "@/lib/i18n";
 import { useToast } from "../Toast";
 import type { DownloadTask } from "../types";
@@ -104,7 +104,9 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   const [results, setResults] = useState<SearchResult[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [queuedIds, setQueuedIds] = useState<Record<string, boolean>>({});
-  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [previewSnap, setPreviewSnap] = useState<PreviewSnapshot>(() =>
+    previewController.getSnapshot(),
+  );
   const [busyTaskIds, setBusyTaskIds] = useState<Record<string, boolean>>({});
 
   // Batch / URL mode state
@@ -113,7 +115,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   const [dupes, setDupes] = useState<{ query: string; matches: DuplicateMatch[] } | null>(null);
 
   useEffect(() => {
-    return previewController.subscribe(setPreviewId);
+    return previewController.subscribeState(setPreviewSnap);
   }, []);
 
   useEffect(() => {
@@ -190,7 +192,9 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   }
 
   function togglePreview(item: SearchResult) {
-    previewController.toggle(item);
+    previewController.toggle(item, (reason) => {
+      toast(reason === "no_preview" ? t("dl.noPreview") : t("dl.previewFailed"), "warning");
+    });
   }
 
   async function enqueueItem(item: SearchResult, force = false) {
@@ -407,69 +411,128 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
               {results.length > 0 && (
                 <ul className="divide-y divide-[var(--sep)] overflow-hidden rounded-2xl border border-[var(--sep)] bg-surface" role="list">
                   {results.map((item) => {
-                    const isPreviewing = previewId === item.id;
+                    const isPreviewing = previewSnap.id === item.id;
+                    const isLoadingPreview = isPreviewing && previewSnap.status === "loading";
                     const queued = Boolean(queuedIds[item.id]);
+                    const hasPreview = Boolean(item.previewUrl);
                     return (
                       <li
                         key={item.id}
-                        className="flex items-center gap-3.5 px-4 py-3 transition-colors hover:bg-white/[0.03]"
+                        className={`relative flex items-center gap-3 px-3.5 py-3 transition-colors sm:gap-3.5 sm:px-4 ${
+                          isPreviewing ? "bg-white/[0.06]" : "hover:bg-white/[0.03]"
+                        }`}
                       >
                         <button
                           type="button"
                           onClick={() => togglePreview(item)}
-                          disabled={!item.previewUrl}
+                          disabled={!hasPreview}
                           aria-label={isPreviewing ? `Stop preview ${item.title}` : `Preview ${item.title}`}
-                          className="press group relative size-13 shrink-0 overflow-hidden rounded-[10px] bg-surface-2"
+                          className="group flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default sm:gap-3.5"
                         >
-                          {item.coverUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={item.coverUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
-                          ) : (
-                            <span className="grid h-full w-full place-items-center text-label-3">♪</span>
-                          )}
-                          {item.previewUrl && (
-                            <span
-                              className={`absolute inset-0 grid place-items-center bg-black/50 text-xs text-white transition-opacity ${
-                                isPreviewing ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                          <div className="relative size-[52px] shrink-0 overflow-hidden rounded-[10px] border border-white/[0.08] bg-surface-2">
+                            {item.coverUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={item.coverUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                            ) : (
+                              <span className="grid h-full w-full place-items-center text-label-3">♪</span>
+                            )}
+                            {hasPreview && (
+                              isPreviewing ? (
+                                <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-white">
+                                  {isLoadingPreview ? (
+                                    <span className="size-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                                  ) : (
+                                    <span className="flex h-3.5 items-end gap-[2.5px]">
+                                      <span className="h-2.5 w-[2.5px] animate-pulse rounded-full bg-white" />
+                                      <span className="h-3.5 w-[2.5px] animate-pulse rounded-full bg-white [animation-delay:140ms]" />
+                                      <span className="h-2 w-[2.5px] animate-pulse rounded-full bg-white [animation-delay:280ms]" />
+                                    </span>
+                                  )}
+                                </span>
+                              ) : (
+                                <span className="absolute bottom-1 right-1 grid size-5 place-items-center rounded-full bg-black/65 text-[9px] text-white backdrop-blur-sm transition-transform group-hover:scale-110 group-hover:bg-[var(--tint)]">
+                                  ▶
+                                </span>
+                              )
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className={`t-subheadline truncate font-semibold ${
+                                isPreviewing ? "text-[var(--tint-text)]" : "text-label"
                               }`}
                             >
-                              {isPreviewing ? "❚❚" : "▶"}
-                            </span>
-                          )}
+                              {item.title}
+                            </p>
+                            <p className="t-caption truncate text-label-2">
+                              {isPreviewing
+                                ? `${isLoadingPreview ? t("dl.previewLoading") : t("search.previewing")} · `
+                                : ""}
+                              {item.artist}
+                              {item.album ? ` · ${item.album}` : ""}
+                              {item.year ? ` (${item.year})` : ""}
+                            </p>
+                            {item.duration > 0 && (
+                              <p className="t-caption-2 tabular mt-0.5 text-label-3">{fmtTime(item.duration)}</p>
+                            )}
+                          </div>
                         </button>
 
-                        <div className="min-w-0 flex-1">
-                          <p className="t-subheadline truncate font-semibold text-label">{item.title}</p>
-                          <p className="t-caption truncate text-label-2">
-                            {item.artist}
-                            {item.album ? ` · ${item.album}` : ""}
-                            {item.year ? ` (${item.year})` : ""}
-                          </p>
-                          {item.duration > 0 && (
-                            <p className="t-caption-2 tabular mt-0.5 text-label-3">{fmtTime(item.duration)}</p>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {hasPreview && (
+                            <button
+                              type="button"
+                              onClick={() => togglePreview(item)}
+                              aria-label={isPreviewing ? `Stop preview ${item.title}` : `Preview ${item.title}`}
+                              className={`press inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                isPreviewing
+                                  ? "border-[var(--tint)]/50 bg-[var(--tint)]/20 text-[var(--tint-text)]"
+                                  : "border-white/15 bg-white/[0.07] text-white/90 hover:bg-white/[0.14]"
+                              }`}
+                            >
+                              {isLoadingPreview ? (
+                                <span className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                              ) : (
+                                <span className="text-[10px] leading-none">{isPreviewing ? "❚❚" : "▶"}</span>
+                              )}
+                              <span>{isPreviewing ? t("dl.stopPreviewBtn") : t("dl.previewBtn")}</span>
+                            </button>
+                          )}
+
+                          {item.inLibrary ? (
+                            <span className="t-caption shrink-0 rounded-full bg-[color-mix(in_srgb,var(--success)_18%,transparent)] px-3 py-1.5 font-medium text-[var(--success)]">
+                              ✓ {t("search.inLibrary")}
+                            </span>
+                          ) : queued ? (
+                            <button
+                              type="button"
+                              onClick={() => setMode("status")}
+                              className="press t-caption shrink-0 rounded-full bg-white/10 px-3 py-1.5 font-medium text-label-2 hover:bg-white/15"
+                            >
+                              {t("dl.statusQueued")} →
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void enqueueItem(item)}
+                              className="press shrink-0 rounded-full bg-[var(--tint)] px-3.5 py-1.5 text-xs font-semibold text-white hover:brightness-110 sm:px-4"
+                            >
+                              + {t("dl.downloadBtn")}
+                            </button>
                           )}
                         </div>
 
-                        {item.inLibrary ? (
-                          <span className="t-caption shrink-0 rounded-full bg-[color-mix(in_srgb,var(--success)_18%,transparent)] px-3 py-1 font-medium text-[var(--success)]">
-                            ✓ {t("search.inLibrary")}
-                          </span>
-                        ) : queued ? (
-                          <button
-                            type="button"
-                            onClick={() => setMode("status")}
-                            className="press t-caption shrink-0 rounded-full bg-white/10 px-3 py-1 font-medium text-label-2 hover:bg-white/15"
+                        {isPreviewing && (
+                          <div
+                            aria-hidden
+                            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-white/[0.08]"
                           >
-                            {t("dl.statusQueued")} →
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => void enqueueItem(item)}
-                            className="press shrink-0 rounded-full bg-[var(--tint)] px-4 py-1.5 text-xs font-semibold text-white hover:brightness-110"
-                          >
-                            + {t("dl.downloadBtn")}
-                          </button>
+                            <div
+                              className="h-full w-full origin-left bg-[var(--tint)] transition-transform duration-200 ease-linear"
+                              style={{ transform: `scaleX(${Math.max(0.03, previewSnap.progress)})` }}
+                            />
+                          </div>
                         )}
                       </li>
                     );

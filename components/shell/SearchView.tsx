@@ -1,8 +1,8 @@
 "use client";
 
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { api, thumbUrl } from "@/lib/client";
-import { previewController } from "@/lib/preview-player";
+import { api, getAccessKey, thumbUrl } from "@/lib/client";
+import { previewController, type PreviewSnapshot } from "@/lib/preview-player";
 import { useLanguage } from "@/lib/i18n";
 import { groupByAlbum, groupByArtist, type Group } from "@/src/library/collections";
 import { useToast } from "../Toast";
@@ -159,12 +159,14 @@ function SearchView({
   const [searchingOnline, setSearchingOnline] = useState(false);
   const [onlineSearchedQuery, setOnlineSearchedQuery] = useState("");
   const [queuedIds, setQueuedIds] = useState<Record<string, "queuing" | "queued">>({});
-  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [previewSnap, setPreviewSnap] = useState<PreviewSnapshot>(() =>
+    previewController.getSnapshot(),
+  );
   const [menuSong, setMenuSong] = useState<Song | null>(null);
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
 
   useEffect(() => {
-    return previewController.subscribe(setPreviewId);
+    return previewController.subscribeState(setPreviewSnap);
   }, []);
 
   // Clean up preview audio on unmount
@@ -254,9 +256,11 @@ function SearchView({
     const timer = window.setTimeout(async () => {
       setSearchingOnline(true);
       try {
+        const key = getAccessKey();
         const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
           signal: controller.signal,
           credentials: "same-origin",
+          headers: key ? { "x-oto-key": key } : undefined,
         });
         if (!res.ok) throw new Error("Search failed");
         const data = (await res.json()) as { results?: OnlineResult[] };
@@ -297,7 +301,9 @@ function SearchView({
   }
 
   function togglePreview(item: { id: string; previewUrl: string }) {
-    previewController.toggle(item);
+    previewController.toggle(item, (reason) => {
+      toast(reason === "no_preview" ? t("dl.noPreview") : t("dl.previewFailed"), "warning");
+    });
   }
 
   async function enqueueOnline(item: {
@@ -640,17 +646,29 @@ function SearchView({
                       }
                       const entry = item.entry;
                       const dlState = queuedIds[entry.id];
+                      const isEntryPreviewing = previewSnap.id === entry.id;
+                      const isEntryLoading = isEntryPreviewing && previewSnap.status === "loading";
                       return (
                         <SearchRow
                           key={`recent-online-${entry.id}-${idx}`}
                           coverUrl={entry.coverUrl}
                           title={entry.title}
                           subtitle={`Song · ${entry.artist}`}
-                          previewing={previewId === entry.id}
+                          canPreview={Boolean(entry.previewUrl)}
+                          previewing={isEntryPreviewing}
+                          previewLoading={isEntryLoading}
+                          previewProgress={isEntryPreviewing ? previewSnap.progress : 0}
+                          previewText={isEntryLoading ? t("dl.previewLoading") : t("search.previewing")}
                           onClick={() => togglePreview(entry)}
                           right={
                             <OnlineActionButton
                               state={dlState}
+                              hasPreview={Boolean(entry.previewUrl)}
+                              isPreviewing={isEntryPreviewing}
+                              isLoadingPreview={isEntryLoading}
+                              previewLabel={t("dl.previewBtn")}
+                              stopLabel={t("dl.stopPreviewBtn")}
+                              onPreview={() => togglePreview(entry)}
                               onAdd={() => void enqueueOnline(entry)}
                             />
                           }
@@ -757,6 +775,8 @@ function SearchView({
                     const localSong = findLocalForOnline(item);
                     const inLib = Boolean(localSong || item.inLibrary);
                     const dlState = queuedIds[item.id];
+                    const isItemPreviewing = !localSong && previewSnap.id === item.id;
+                    const isItemLoading = isItemPreviewing && previewSnap.status === "loading";
                     return (
                       <SearchRow
                         key={`online-${item.id}`}
@@ -766,7 +786,11 @@ function SearchView({
                         subtitle={`Song · ${item.artist}`}
                         active={localSong ? currentId === localSong.id : false}
                         playing={localSong ? currentId === localSong.id && playing : false}
-                        previewing={!localSong && previewId === item.id}
+                        canPreview={!localSong && Boolean(item.previewUrl)}
+                        previewing={isItemPreviewing}
+                        previewLoading={isItemLoading}
+                        previewProgress={isItemPreviewing ? previewSnap.progress : 0}
+                        previewText={isItemLoading ? t("dl.previewLoading") : t("search.previewing")}
                         onSwipePlayNext={localSong ? () => onPlayNext(localSong) : undefined}
                         swipeLabel={t("track.playNext")}
                         onClick={() => {
@@ -808,6 +832,25 @@ function SearchView({
                           ) : (
                             <OnlineActionButton
                               state={dlState}
+                              hasPreview={Boolean(item.previewUrl)}
+                              isPreviewing={isItemPreviewing}
+                              isLoadingPreview={isItemLoading}
+                              previewLabel={t("dl.previewBtn")}
+                              stopLabel={t("dl.stopPreviewBtn")}
+                              onPreview={() => {
+                                pushRecent({
+                                  kind: "online",
+                                  id: item.id,
+                                  title: item.title,
+                                  artist: item.artist,
+                                  album: item.album,
+                                  coverUrl: item.coverUrl,
+                                  query: item.query,
+                                  previewUrl: item.previewUrl,
+                                  ts: Date.now(),
+                                });
+                                togglePreview(item);
+                              }}
                               onAdd={() => void enqueueOnline(item)}
                             />
                           )
@@ -962,7 +1005,11 @@ function SearchRow({
   roundArtwork = false,
   active = false,
   playing = false,
+  canPreview = false,
   previewing = false,
+  previewLoading = false,
+  previewProgress = 0,
+  previewText = "Previewing",
   onClick,
   onSwipePlayNext,
   swipeLabel,
@@ -975,7 +1022,11 @@ function SearchRow({
   roundArtwork?: boolean;
   active?: boolean;
   playing?: boolean;
+  canPreview?: boolean;
   previewing?: boolean;
+  previewLoading?: boolean;
+  previewProgress?: number;
+  previewText?: string;
   onClick: () => void;
   onSwipePlayNext?: () => void;
   swipeLabel?: string;
@@ -986,7 +1037,9 @@ function SearchRow({
       <SwipePlayNextRow
         onSwipePlayNext={onSwipePlayNext}
         label={swipeLabel ?? "Play Next"}
-        className="flex items-center pr-3 transition-colors hover:bg-white/[0.04] active:bg-white/[0.07] md:pr-6"
+        className={`flex items-center pr-3 transition-colors md:pr-6 ${
+          previewing ? "bg-white/[0.06]" : "hover:bg-white/[0.04] active:bg-white/[0.07]"
+        }`}
       >
         {/* Left gutter for yellow star — matches iOS 26 Apple Music exact alignment */}
         <div className="flex w-[26px] shrink-0 items-center justify-center pl-1 md:w-[30px]">
@@ -1006,7 +1059,7 @@ function SearchRow({
         <button
           type="button"
           onClick={onClick}
-          className="flex min-w-0 flex-1 items-center py-2.5 text-left"
+          className="group flex min-w-0 flex-1 items-center py-2.5 text-left"
         >
           <div
             className={`relative size-[54px] shrink-0 overflow-hidden border border-white/[0.08] bg-surface-2 ${
@@ -1026,27 +1079,35 @@ function SearchRow({
               <FallbackCover round={roundArtwork} />
             )}
 
-            {(playing || previewing) && (
-              <span className="absolute inset-0 flex items-center justify-center bg-black/45">
-                <span className="flex items-end gap-[2.5px] h-3.5">
-                  <span className="w-[3px] animate-pulse rounded-full bg-white h-2.5" />
-                  <span className="w-[3px] animate-pulse rounded-full bg-white h-3.5 [animation-delay:140ms]" />
-                  <span className="w-[3px] animate-pulse rounded-full bg-white h-2 [animation-delay:280ms]" />
-                </span>
+            {(playing || previewing) ? (
+              <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-white">
+                {previewLoading ? (
+                  <span className="size-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                ) : (
+                  <span className="flex h-3.5 items-end gap-[2.5px]">
+                    <span className="h-2.5 w-[3px] animate-pulse rounded-full bg-white" />
+                    <span className="h-3.5 w-[3px] animate-pulse rounded-full bg-white [animation-delay:140ms]" />
+                    <span className="h-2 w-[3px] animate-pulse rounded-full bg-white [animation-delay:280ms]" />
+                  </span>
+                )}
               </span>
-            )}
+            ) : canPreview ? (
+              <span className="absolute bottom-1 right-1 grid size-5 place-items-center rounded-full bg-black/65 text-[9px] text-white backdrop-blur-sm transition-transform group-hover:scale-110 group-hover:bg-[var(--tint)]">
+                ▶
+              </span>
+            ) : null}
           </div>
 
           <div className="ml-3.5 min-w-0 flex-1 pr-2">
             <p
               className={`truncate text-[16px] leading-[1.25] tracking-[-0.01em] ${
-                active ? "font-medium text-[var(--tint-text)]" : "font-normal text-white"
+                active || previewing ? "font-medium text-[var(--tint-text)]" : "font-normal text-white"
               }`}
             >
               {title}
             </p>
             <p className="mt-0.5 truncate text-[13.5px] leading-[1.25] text-white/55">
-              {previewing ? "Previewing · " : ""}
+              {previewing ? `${previewText} · ` : ""}
               {subtitle}
             </p>
           </div>
@@ -1055,6 +1116,18 @@ function SearchRow({
         {/* Right accessory */}
         {right && <div className="shrink-0">{right}</div>}
       </SwipePlayNextRow>
+
+      {previewing && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-0 ml-[26px] h-[2px] bg-white/[0.08] md:ml-[30px]"
+        >
+          <div
+            className="h-full w-full origin-left bg-[var(--tint)] transition-transform duration-200 ease-linear"
+            style={{ transform: `scaleX(${Math.max(0.03, previewProgress)})` }}
+          />
+        </div>
+      )}
 
       {/* Hairline divider aligned with artwork left edge */}
       <div
@@ -1097,44 +1170,80 @@ function MoreButton({ label, onClick }: { label: string; onClick: () => void }) 
 
 function OnlineActionButton({
   state,
+  hasPreview = false,
+  isPreviewing = false,
+  isLoadingPreview = false,
+  previewLabel = "Preview",
+  stopLabel = "Stop",
+  onPreview,
   onAdd,
 }: {
   state?: "queuing" | "queued";
+  hasPreview?: boolean;
+  isPreviewing?: boolean;
+  isLoadingPreview?: boolean;
+  previewLabel?: string;
+  stopLabel?: string;
+  onPreview?: () => void;
   onAdd: () => void;
 }) {
-  if (state === "queued") {
-    return (
-      <span
-        aria-label="Queued for download"
-        className="grid size-9 place-items-center text-[var(--success)]"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points="20 6 9 17 4 12" />
-        </svg>
-      </span>
-    );
-  }
   return (
-    <button
-      type="button"
-      disabled={state === "queuing"}
-      onClick={(e) => {
-        e.stopPropagation();
-        onAdd();
-      }}
-      aria-label="Download to library"
-      title="Download to library"
-      className="press grid size-8 place-items-center rounded-full bg-white/[0.11] text-[var(--tint-text)] transition-colors hover:bg-white/[0.18] disabled:opacity-50"
-    >
-      {state === "queuing" ? (
-        <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-      ) : (
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-          <line x1="12" y1="5" x2="12" y2="19" />
-          <line x1="5" y1="12" x2="19" y2="12" />
-        </svg>
+    <div className="flex items-center gap-1.5">
+      {hasPreview && onPreview && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onPreview();
+          }}
+          aria-label={isPreviewing ? stopLabel : previewLabel}
+          className={`press inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-[12px] font-semibold transition-colors ${
+            isPreviewing
+              ? "border-[var(--tint)]/50 bg-[var(--tint)]/20 text-[var(--tint-text)]"
+              : "border-white/15 bg-white/[0.07] text-white/85 hover:bg-white/[0.15]"
+          }`}
+        >
+          {isLoadingPreview ? (
+            <span className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          ) : (
+            <span className="text-[9.5px] leading-none">{isPreviewing ? "❚❚" : "▶"}</span>
+          )}
+          <span>{isPreviewing ? stopLabel : previewLabel}</span>
+        </button>
       )}
-    </button>
+
+      {state === "queued" ? (
+        <span
+          aria-label="Queued for download"
+          className="grid size-8 place-items-center text-[var(--success)]"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+        </span>
+      ) : (
+        <button
+          type="button"
+          disabled={state === "queuing"}
+          onClick={(e) => {
+            e.stopPropagation();
+            onAdd();
+          }}
+          aria-label="Download to library"
+          title="Download to library"
+          className="press grid size-8 place-items-center rounded-full bg-white/[0.11] text-[var(--tint-text)] transition-colors hover:bg-white/[0.18] disabled:opacity-50"
+        >
+          {state === "queuing" ? (
+            <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          ) : (
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          )}
+        </button>
+      )}
+    </div>
   );
 }
 
