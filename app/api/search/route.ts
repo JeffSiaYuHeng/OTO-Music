@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { checkAuth } from "@/src/core/auth";
+import { getUserScope } from "@/src/core/users";
 import { scanLibrary } from "@/src/library/catalog";
 
 export const dynamic = "force-dynamic";
@@ -16,8 +18,14 @@ interface ItunesItem {
 }
 
 export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const q = (searchParams.get("q") || "").trim();
+  const url = new URL(req.url);
+  const auth = checkAuth(req, url);
+  if (!auth.ok || !auth.user) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
+  const scope = getUserScope(auth.user.id);
+  const q = (url.searchParams.get("q") || "").trim();
   if (!q) return NextResponse.json({ results: [] });
 
   const hasCjk = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(q);
@@ -29,7 +37,7 @@ export async function GET(req: Request) {
         `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=14&country=${country}`,
         { signal: AbortSignal.timeout(5500) },
       ),
-      scanLibrary().catch(() => []),
+      scanLibrary(scope).catch(() => []),
     ]);
 
     if (!res.ok) return NextResponse.json({ results: [] });

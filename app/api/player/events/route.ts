@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { checkAuth } from '@/src/core/auth';
 import { subscribe, subscribeState, replaySince, getNowPlaying, getLatestSeq } from '@/src/player/state';
 
 export const dynamic = 'force-dynamic';
@@ -6,6 +7,12 @@ export const runtime = 'nodejs';
 
 export async function GET(req: Request): Promise<Response> {
   const url = new URL(req.url);
+  const auth = checkAuth(req, url);
+  if (!auth.ok || !auth.user) {
+    return new NextResponse('Unauthorized', { status: 401 });
+  }
+
+  const userId = auth.user.id;
   const hasSince = url.searchParams.has('since');
   const since = Number(url.searchParams.get('since') ?? '0') || 0;
 
@@ -25,20 +32,16 @@ export async function GET(req: Request): Promise<Response> {
       };
 
       controller.enqueue(encoder.encode(': connected\n\n'));
+      send({ type: 'hello', seq: getLatestSeq(userId), nowPlaying: getNowPlaying(userId) });
 
-      // Always send current nowPlaying + latest seq so remotes sync immediately
-      // without replaying stale commands on fresh page load.
-      send({ type: 'hello', seq: getLatestSeq(), nowPlaying: getNowPlaying() });
-
-      // Only replay missed commands when explicitly reconnecting with ?since=
       if (hasSince) {
-        for (const envelope of replaySince(since)) {
+        for (const envelope of replaySince(since, userId)) {
           send({ type: 'command', ...envelope });
         }
       }
 
-      unsubscribeCmd = subscribe((envelope) => send({ type: 'command', ...envelope }));
-      unsubscribeState = subscribeState((nowPlaying) => send({ type: 'state', nowPlaying }));
+      unsubscribeCmd = subscribe((envelope) => send({ type: 'command', ...envelope }), userId);
+      unsubscribeState = subscribeState((nowPlaying) => send({ type: 'state', nowPlaying }), userId);
 
       heartbeat = setInterval(() => {
         try {

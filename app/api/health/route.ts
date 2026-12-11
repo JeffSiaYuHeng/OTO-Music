@@ -1,4 +1,5 @@
-import { jsonOk } from '@/src/core/api';
+import { NextResponse } from 'next/server';
+import { checkAuth } from '@/src/core/auth';
 import { binaryReport } from '@/src/core/binaries';
 import { publicSettings } from '@/src/core/settings';
 import { readCatalog } from '@/src/library/catalog';
@@ -7,11 +8,18 @@ import { taskStats } from '@/src/download/jobs';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-/** Public liveness probe: no token required so uptime checks stay simple. */
-export async function GET(): Promise<Response> {
-  const catalog = await readCatalog().catch(() => ({ generatedAt: 0, songs: [] }));
-  return jsonOk({
-    service: 'oto-music',
+export async function GET(req: Request): Promise<Response> {
+  const url = new URL(req.url);
+  const auth = checkAuth(req, url);
+
+  if (!auth.authenticated || auth.user?.role !== 'admin') {
+    return NextResponse.json({ ok: true, status: 'ok', version: '2.0.0' });
+  }
+
+  const catalog = await readCatalog();
+  return NextResponse.json({
+    ok: true,
+    status: 'ok',
     version: '2.0.0',
     songs: catalog.songs.length,
     catalogGeneratedAt: catalog.generatedAt,

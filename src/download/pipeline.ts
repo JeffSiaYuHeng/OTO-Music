@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { SONGS_DIR, CACHE_DIR } from '../core/config';
+import { CACHE_DIR } from '../core/config';
+import { DEFAULT_SCOPE, type UserScope } from '../core/users';
+import { safeJoin } from '../core/path-guard';
 import { resolveMetadata } from '../providers/index';
 import { cleanYoutubeTitle, containsChinese, sanitizeFilename, splitArtistTitle } from '../core/text';
 import { downloadTrack, detectInputType, type ProgressEvent } from './ytdlp';
 import { deriveFilename, writeTags } from './tagger';
-import { storage } from '../storage/index';
 import { verifyDownload, type VerifyResult } from './verify';
 
 export interface PipelineResult {
@@ -73,6 +74,7 @@ export async function runDownloadPipeline(
   inputType: string,
   onProgress: (e: ProgressEvent) => void,
   expectedDuration?: number,
+  scope: UserScope = DEFAULT_SCOPE,
 ): Promise<PipelineResult> {
   /**
    * Reject obvious mismatches *before* the file is accepted, so downloadTrack
@@ -139,29 +141,27 @@ export async function runDownloadPipeline(
 
   const baseName = deriveFilename(artist, title, source.videoId);
 
-  // Move audio + cover into the library through the storage driver so a future
-  // R2/S3 backend needs no changes here.
+  await fs.mkdir(scope.songsDir, { recursive: true });
+  const audioPath = safeJoin(scope.songsDir, `${baseName}.mp3`);
   const audioBuf = await fs.readFile(source.filePath);
-  await storage().put(`${baseName}.mp3`, audioBuf, 'audio/mpeg');
+  await fs.writeFile(audioPath, audioBuf);
 
   let coverFinal: string | undefined;
   if (source.coverPath) {
     const coverBuf = await fs.readFile(source.coverPath);
-    coverFinal = path.join(SONGS_DIR, `${baseName}.jpg`);
-    await storage().put(`${baseName}.jpg`, coverBuf, 'image/jpeg');
+    coverFinal = safeJoin(scope.songsDir, `${baseName}.jpg`);
+    await fs.writeFile(coverFinal, coverBuf);
   } else if (meta.coverUrl) {
     onProgress({ message: 'Downloading album cover…' });
-    const tmpCover = path.join(CACHE_DIR, 'staging', `${sanitizeFilename(baseName)}.jpg`);
+    const tmpCover = path.join(CACHE_DIR, 'staging', `${sanitizeFilename(baseName)}-${Date.now()}.jpg`);
     await fs.mkdir(path.dirname(tmpCover), { recursive: true });
     if (await fetchCover(meta.coverUrl, tmpCover)) {
       const coverBuf = await fs.readFile(tmpCover);
-      await storage().put(`${baseName}.jpg`, coverBuf, 'image/jpeg');
-      coverFinal = path.join(SONGS_DIR, `${baseName}.jpg`);
+      coverFinal = safeJoin(scope.songsDir, `${baseName}.jpg`);
+      await fs.writeFile(coverFinal, coverBuf);
       await fs.unlink(tmpCover).catch(() => {});
     }
   }
-
-  const audioPath = path.join(SONGS_DIR, `${baseName}.mp3`);
   await writeTags(audioPath, {
     title,
     artist: artist || 'Unknown Artist',

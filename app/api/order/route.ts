@@ -5,14 +5,9 @@ import { loadArtistAliases } from '@/src/library/artist-aliases';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-/** GET -> the saved order, or null when the library is in default order. */
-export const GET = withAuth(async () => jsonOk(await readSongOrder()));
+export const GET = withAuth(async ({ scope }) => jsonOk(await readSongOrder(scope)));
 
-/**
- * POST { source?: string, entries: [{ title, artist, spotifyId? }] }
- * Matches the list against the library and persists the resulting order.
- */
-export const POST = withAuth(async ({ req }) => {
+export const POST = withAuth(async ({ req, scope }) => {
   const body = (await req.json().catch(() => null)) as {
     source?: string;
     entries?: Array<{ title?: string; artist?: string; spotifyId?: string }>;
@@ -32,15 +27,12 @@ export const POST = withAuth(async ({ req }) => {
 
   if (entries.length === 0) return jsonError('no usable entries', 400);
 
-  // Matching needs the romanised -> Chinese alias table, or every renamed
-  // artist looks absent from the library.
-  await loadArtistAliases();
-  const result = await writeSongsOrderFromList(body.source ?? 'imported', entries);
+  await loadArtistAliases(scope);
+  const result = await writeSongsOrderFromList(body.source ?? 'imported', entries, scope);
   return jsonOk(result);
 });
 
-/** DELETE -> restore the default (recently-added) ordering. */
-export const DELETE = withAuth(async () => {
-  await clearSongOrder();
+export const DELETE = withAuth(async ({ scope }) => {
+  await clearSongOrder(scope);
   return jsonOk({ cleared: true });
 });

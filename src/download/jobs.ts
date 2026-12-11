@@ -1,15 +1,17 @@
 import { newTaskId } from '../core/ids';
 import { MAX_CONCURRENT_DOWNLOADS } from '../core/config';
+import { DEFAULT_ADMIN_ID, getUserScope } from '../core/users';
 import type { DownloadTask, TaskStatus } from '../core/types';
 import { runDownloadPipeline } from './pipeline';
 import { detectInputType } from './ytdlp';
 import { regenerateCatalog } from '../library/catalog';
 
-/**
- * In-memory job registry. Mirrors the legacy TASKS dict but adds a bounded
- * queue so a burst of requests cannot spawn unbounded yt-dlp processes.
- */
-const tasks = new Map<string, DownloadTask>();
+interface InternalTask extends DownloadTask {
+  userId: string;
+  expectedDuration?: number;
+}
+
+const tasks = new Map<string, InternalTask>();
 const queue: string[] = [];
 let running = 0;
 
@@ -23,23 +25,29 @@ function prune(): void {
   for (const t of finished.slice(0, tasks.size - MAX_KEPT)) tasks.delete(t.id);
 }
 
-function patch(id: string, changes: Partial<DownloadTask>): void {
+function patch(id: string, changes: Partial<InternalTask>): void {
   const current = tasks.get(id);
   if (!current) return;
   tasks.set(id, { ...current, ...changes, updatedAt: Date.now() });
 }
 
-export function getTask(id: string): DownloadTask | undefined {
-  return tasks.get(id);
+export function getTask(id: string, userId?: string): DownloadTask | undefined {
+  const task = tasks.get(id);
+  if (!task) return undefined;
+  if (userId && task.userId !== userId) return undefined;
+  return task;
 }
 
-export function listTasks(): DownloadTask[] {
-  return [...tasks.values()].sort((a, b) => b.createdAt - a.createdAt);
+export function listTasks(userId?: string): DownloadTask[] {
+  return [...tasks.values()]
+    .filter((t) => (!userId ? true : t.userId === userId))
+    .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-export function cancelTask(id: string): boolean {
+export function cancelTask(id: string, userId?: string): boolean {
   const task = tasks.get(id);
   if (!task) return false;
+  if (userId && task.userId !== userId) return false;
   if (task.status === 'queued') {
     const idx = queue.indexOf(id);
     if (idx !== -1) queue.splice(idx, 1);
@@ -49,9 +57,10 @@ export function cancelTask(id: string): boolean {
   return false;
 }
 
-export function clearFinished(): number {
+export function clearFinished(userId?: string): number {
   let removed = 0;
   for (const [id, t] of tasks) {
+    if (userId && t.userId !== userId) continue;
     if (t.status === 'done' || t.status === 'error' || t.status === 'cancelled') {
       tasks.delete(id);
       removed += 1;
@@ -60,11 +69,16 @@ export function clearFinished(): number {
   return removed;
 }
 
-export function enqueueDownload(query: string, expectedDuration?: number): DownloadTask {
+export function enqueueDownload(
+  query: string,
+  expectedDuration?: number,
+  userId: string = DEFAULT_ADMIN_ID,
+): DownloadTask {
   const inputType = detectInputType(query);
   const now = Date.now();
-  const task: DownloadTask = {
+  const task: InternalTask = {
     id: newTaskId(),
+    userId,
     query,
     inputType,
     status: 'queued',
@@ -77,7 +91,7 @@ export function enqueueDownload(query: string, expectedDuration?: number): Downl
     updatedAt: now,
   };
   if (expectedDuration && expectedDuration > 0) {
-    (task as DownloadTask & { expectedDuration?: number }).expectedDuration = expectedDuration;
+    task.expectedDuration = expectedDuration;
   }
   tasks.set(task.id, task);
   queue.push(task.id);
@@ -103,40 +117,42 @@ async function execute(id: string): Promise<void> {
   const task = tasks.get(id);
   if (!task) return;
 
+  const scope = getUserScope(task.userId);
   patch(id, { status: 'downloading', message: 'Starting download…' });
 
   try {
-    const expected = (task as DownloadTask & { expectedDuration?: number }).expectedDuration;
-    const result = await runDownloadPipeline(task.query, task.inputType, (e) => {
-      if (e.percent !== undefined) {
-        patch(id, {
-          status: 'downloading' as TaskStatus,
-          // Clamp below 100: the pipeline still has tagging to do after the
-          // bytes land, so only the final `done` patch may report 100.
-          progress: Math.min(99, Math.round(e.percent)),
-          speed: e.speed ?? tasksGet(id)?.speed ?? '',
-          eta: e.eta ?? tasksGet(id)?.eta ?? '',
-          message: e.message ?? tasksGet(id)?.message ?? '',
-        });
-      } else if (e.message) {
-        patch(id, { message: e.message });
-      }
-    }, expected);
+    const result = await runDownloadPipeline(
+      task.query,
+      task.inputType,
+      (e) => {
+        if (e.percent !== undefined) {
+          patch(id, {
+            status: 'downloading' as TaskStatus,
+            progress: Math.min(99, Math.round(e.percent)),
+            speed: e.speed ?? tasks.get(id)?.speed ?? '',
+            eta: e.eta ?? tasks.get(id)?.eta ?? '',
+            message: e.message ?? tasks.get(id)?.message ?? '',
+          });
+        } else if (e.message) {
+          patch(id, { message: e.message });
+        }
+      },
+      task.expectedDuration,
+      scope,
+    );
 
     const mismatch = result.verification && !result.verification.ok;
     patch(id, {
       status: 'done',
       progress: 100,
       filename: result.filename,
-      // A mismatch is reported rather than hidden: the file is kept, but the
-      // user needs to know it may be the wrong recording.
       message: mismatch
         ? `Saved as ${result.filename} — check: ${result.verification!.problems.join('; ')}`
         : `Saved as ${result.filename}`,
       ...(mismatch ? { error: result.verification!.problems.join('; ') } : {}),
     });
 
-    void regenerateCatalog().catch(() => {});
+    void regenerateCatalog(scope).catch(() => {});
   } catch (error) {
     patch(id, {
       status: 'error',
@@ -144,10 +160,6 @@ async function execute(id: string): Promise<void> {
       message: 'Download failed',
     });
   }
-}
-
-function tasksGet(id: string): DownloadTask | undefined {
-  return tasks.get(id);
 }
 
 export const taskStats = { get running() { return running; }, get queued() { return queue.length; } };

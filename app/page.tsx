@@ -1,9 +1,12 @@
+import { cookies } from 'next/headers';
 import { readCatalog } from '@/src/library/catalog';
 import { readPlaylists } from '@/src/library/playlists';
 import { readSongOrder, applyOrder, buildOrder } from '@/src/library/order';
 import { loadArtistAliases } from '@/src/library/artist-aliases';
 import { binaryReport } from '@/src/core/binaries';
 import { isAuthEnabled } from '@/src/core/settings';
+import { resolveSessionFromCookieHeader } from '@/src/core/auth';
+import { getAdminUserSync, getUserScope } from '@/src/core/users';
 import MusicApp from '@/components/MusicApp';
 import ProfileGate from '@/components/ProfileGate';
 
@@ -15,16 +18,37 @@ export default async function Page({
   searchParams: Promise<{ key?: string }>;
 }) {
   const { key } = await searchParams;
-  // Aliases must be registered before buildOrder runs, or renamed artists fall
-  // out of the saved order.
-  await loadArtistAliases();
-  const [catalog, playlists] = await Promise.all([readCatalog(), readPlaylists()]);
-  const savedOrder = await readSongOrder();
+  const authRequired = isAuthEnabled();
+  const cookieStore = await cookies();
+  const cookieHeader = cookieStore
+    .getAll()
+    .map((c) => `${c.name}=${encodeURIComponent(c.value)}`)
+    .join('; ');
 
-  // Ids are filenames, and retagging changes a filename, so the order is
-  // re-resolved against the current library on every request. Matched songs
-  // come first in saved order; anything new keeps its recently-added position
-  // at the end.
+  const session = resolveSessionFromCookieHeader(cookieHeader, typeof key === 'string' ? key : '');
+  const activeUser = session.user ?? (!authRequired ? getAdminUserSync() : null);
+
+  // Never serialize library data into SSR HTML for unauthenticated visitors.
+  if (!activeUser) {
+    return (
+      <ProfileGate initialKey={typeof key === 'string' ? key : ''}>
+        <MusicApp
+          initialSongs={[]}
+          playlists={{}}
+          binaries={{}}
+          generatedAt={0}
+          authRequired={authRequired}
+          initialKey={typeof key === 'string' ? key : ''}
+        />
+      </ProfileGate>
+    );
+  }
+
+  const scope = getUserScope(activeUser.id);
+  await loadArtistAliases(scope);
+  const [catalog, playlists] = await Promise.all([readCatalog(scope), readPlaylists(scope)]);
+  const savedOrder = await readSongOrder(scope);
+
   const songs = savedOrder
     ? applyOrder(catalog.songs, buildOrder(catalog.songs, savedOrder.entries).order)
     : catalog.songs;
@@ -36,7 +60,7 @@ export default async function Page({
         playlists={playlists}
         binaries={binaryReport()}
         generatedAt={catalog.generatedAt}
-        authRequired={isAuthEnabled()}
+        authRequired={authRequired}
         initialKey={typeof key === 'string' ? key : ''}
       />
     </ProfileGate>

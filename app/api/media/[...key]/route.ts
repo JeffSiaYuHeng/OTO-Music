@@ -1,27 +1,30 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import { NextResponse } from 'next/server';
-import { SONGS_DIR } from '@/src/core/config';
+import { checkAuth } from '@/src/core/auth';
+import { getUserScope } from '@/src/core/users';
 import { safeJoin } from '@/src/core/path-guard';
 import { mimeFor } from '@/src/storage/local';
 
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
-/**
- * Range-aware static file serving for audio and covers. Uses the StorageDriver
- * path only for the URL shape; the bytes come straight off disk here so we can
- * honour HTTP Range requests (needed for seeking in the mini player).
- */
 export async function GET(
   req: Request,
   ctx: { params: Promise<{ key: string[] }> },
 ): Promise<Response> {
+  const url = new URL(req.url);
+  const auth = checkAuth(req, url);
+  if (!auth.ok || !auth.user) {
+    return new NextResponse('Unauthorized', { status: 401 });
+  }
+
+  const scope = getUserScope(auth.user.id);
   const { key } = await ctx.params;
   const rel = decodeURIComponent((key ?? []).join('/'));
 
   let full: string;
   try {
-    full = safeJoin(SONGS_DIR, rel);
+    full = safeJoin(scope.songsDir, rel);
   } catch {
     return new NextResponse('Forbidden', { status: 403 });
   }
@@ -32,7 +35,9 @@ export async function GET(
   const headers = new Headers({
     'content-type': mimeFor(full),
     'accept-ranges': 'bytes',
-    'cache-control': 'public, max-age=31536000, immutable',
+    // Private only: never let shared CDN caches serve one user's media to another.
+    'cache-control': 'private, max-age=3600',
+    'vary': 'Cookie',
   });
 
   const range = req.headers.get('range');
@@ -47,11 +52,18 @@ export async function GET(
           headers: { 'content-range': `bytes */${stat.size}` },
         });
       }
-      const buf = await fs.readFile(full);
-      const slice = buf.subarray(start, end + 1);
-      headers.set('content-range', `bytes ${start}-${end}/${stat.size}`);
-      headers.set('content-length', String(slice.byteLength));
-      return new NextResponse(new Uint8Array(slice), { status: 206, headers });
+      const chunkLen = end - start + 1;
+      const handle = await fs.open(full, 'r');
+      try {
+        const buf = Buffer.allocUnsafe(chunkLen);
+        const { bytesRead } = await handle.read(buf, 0, chunkLen, start);
+        const slice = buf.subarray(0, bytesRead);
+        headers.set('content-range', `bytes ${start}-${start + bytesRead - 1}/${stat.size}`);
+        headers.set('content-length', String(bytesRead));
+        return new NextResponse(new Uint8Array(slice), { status: 206, headers });
+      } finally {
+        await handle.close();
+      }
     }
   }
 

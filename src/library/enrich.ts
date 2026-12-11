@@ -1,4 +1,5 @@
 import { readCatalog, scanLibrary, regenerateCatalog } from './catalog';
+import { DEFAULT_SCOPE, type UserScope } from '../core/users';
 import { lookupAcrossProviders, TRUST_THRESHOLD } from '../providers/index';
 import type { MetadataCandidate } from '../providers/types';
 import { updateTrack } from './edit';
@@ -39,8 +40,9 @@ export async function enrichTrack(
   filename: string,
   apply: boolean,
   options: EnrichOptions = {},
+  scope: UserScope = DEFAULT_SCOPE,
 ): Promise<EnrichResult> {
-  const catalog = await readCatalog();
+  const catalog = await readCatalog(scope);
   const song = catalog.songs.find((s) => `${s.id}.mp3` === filename || s.id === filename);
   if (!song) throw new Error(`Track not found: ${filename}`);
 
@@ -108,6 +110,7 @@ export async function enrichTrack(
       genre: next.genre,
     },
     { skipCatalogRebuild: Boolean(options.fillGapsOnly) },
+    scope,
   );
 
   return { filename: result.filename, applied: true, bestConfidence, filled, candidates };
@@ -136,8 +139,9 @@ function needsWork(song: { genre?: string; album: string; year?: number; trackNu
 export async function enrichAll(
   apply: boolean,
   options: EnrichOptions & { limit?: number; onProgress?: (done: number, total: number) => void } = {},
+  scope: UserScope = DEFAULT_SCOPE,
 ): Promise<BulkEnrichSummary> {
-  const catalog = await readCatalog();
+  const catalog = await readCatalog(scope);
   let targets = catalog.songs.filter(needsWork);
   if (options.limit && options.limit > 0) targets = targets.slice(0, options.limit);
 
@@ -148,7 +152,7 @@ export async function enrichAll(
   for (let i = 0; i < targets.length; i += 1) {
     const song = targets[i];
     try {
-      const r = await enrichTrack(`${song.id}.mp3`, apply, options);
+      const r = await enrichTrack(`${song.id}.mp3`, apply, options, scope);
       results.push(r);
       if (r.applied) updated += 1;
     } catch {
@@ -158,7 +162,7 @@ export async function enrichAll(
   }
 
   // One rebuild for the whole sweep, not one per track.
-  if (apply && updated > 0) await regenerateCatalog();
+  if (apply && updated > 0) await regenerateCatalog(scope);
 
   return {
     processed: targets.length,
@@ -170,7 +174,7 @@ export async function enrichAll(
 }
 
 /** Count how many tracks would be touched by a sweep. */
-export async function enrichTargets(): Promise<number> {
-  const songs = await scanLibrary();
+export async function enrichTargets(scope: UserScope = DEFAULT_SCOPE): Promise<number> {
+  const songs = await scanLibrary(scope);
   return songs.filter(needsWork).length;
 }

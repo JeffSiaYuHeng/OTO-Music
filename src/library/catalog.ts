@@ -1,26 +1,27 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseFile } from 'music-metadata';
-import { SONGS_DIR, CATALOG_FILE, CACHE_DIR, AUDIO_EXTENSIONS } from '../core/config';
+import { AUDIO_EXTENSIONS } from '../core/config';
+import { DEFAULT_SCOPE, type UserScope } from '../core/users';
 import type { LibraryCatalog, Song, SongDetail } from '../core/types';
 
-let generating: Promise<LibraryCatalog> | null = null;
+const generatingByUser = new Map<string, Promise<LibraryCatalog>>();
 
-async function listAudioFiles(): Promise<string[]> {
+async function listAudioFiles(songsDir: string): Promise<string[]> {
   try {
-    const entries = await fs.readdir(SONGS_DIR);
+    const entries = await fs.readdir(songsDir);
     return entries.filter((e) => AUDIO_EXTENSIONS.has(path.extname(e).toLowerCase())).sort();
   } catch {
     return [];
   }
 }
 
-async function coverFor(file: string): Promise<{ url: string; exists: boolean }> {
+async function coverFor(songsDir: string, file: string): Promise<{ url: string; exists: boolean }> {
   const base = file.replace(/\.[^.]+$/, '');
   for (const ext of ['.jpg', '.jpeg', '.png', '.webp']) {
     const candidate = `${base}${ext}`;
     const exists = await fs
-      .stat(path.join(SONGS_DIR, candidate))
+      .stat(path.join(songsDir, candidate))
       .then(() => true)
       .catch(() => false);
     if (exists) return { url: `/api/media/${encodeURIComponent(candidate)}`, exists: true };
@@ -28,12 +29,12 @@ async function coverFor(file: string): Promise<{ url: string; exists: boolean }>
   return { url: '', exists: false };
 }
 
-export async function scanLibrary(): Promise<SongDetail[]> {
-  const files = await listAudioFiles();
+export async function scanLibrary(scope: UserScope = DEFAULT_SCOPE): Promise<SongDetail[]> {
+  const files = await listAudioFiles(scope.songsDir);
   const out: SongDetail[] = [];
 
   for (const file of files) {
-    const full = path.join(SONGS_DIR, file);
+    const full = path.join(scope.songsDir, file);
     const id = file.replace(/\.[^.]+$/, '');
     const dash = id.indexOf(' - ');
     const fallbackArtist = dash > 0 ? id.slice(0, dash).trim() : '';
@@ -41,7 +42,7 @@ export async function scanLibrary(): Promise<SongDetail[]> {
 
     try {
       const meta = await parseFile(full, { duration: true });
-      const cover = await coverFor(file);
+      const cover = await coverFor(scope.songsDir, file);
       const stat = await fs.stat(full);
       out.push({
         id,
@@ -52,9 +53,6 @@ export async function scanLibrary(): Promise<SongDetail[]> {
         duration: meta.format.duration ? Math.round(meta.format.duration) : 0,
         coverUrl: cover.url,
         src: `/api/media/${encodeURIComponent(file)}`,
-        // Real file mtime, not a counter. The old `Date.now() + i` made every
-        // scan look like a fresh import, so "recently added" meant nothing and
-        // newly downloaded tracks could not be surfaced first.
         addedAt: stat.mtimeMs,
         sizeBytes: stat.size,
         bitrate: meta.format.bitrate,
@@ -67,8 +65,6 @@ export async function scanLibrary(): Promise<SongDetail[]> {
         genre: meta.common.genre?.[0],
       });
     } catch {
-      // Unreadable tags still belongs in the library; take its timestamp
-      // separately so ordering stays honest.
       const fallbackStat = await fs.stat(full).catch(() => null);
       out.push({
         id,
@@ -88,11 +84,13 @@ export async function scanLibrary(): Promise<SongDetail[]> {
   return out;
 }
 
-/** Regenerate the catalog file; concurrent calls share one run. */
-export function regenerateCatalog(): Promise<LibraryCatalog> {
-  if (generating) return generating;
-  generating = (async () => {
-    const details = await scanLibrary();
+/** Regenerate the catalog file for a user scope; concurrent calls per user share one run. */
+export function regenerateCatalog(scope: UserScope = DEFAULT_SCOPE): Promise<LibraryCatalog> {
+  const existing = generatingByUser.get(scope.userId);
+  if (existing) return existing;
+
+  const job = (async () => {
+    const details = await scanLibrary(scope);
     const songs: Song[] = details.map((d) => ({
       id: d.id,
       title: d.title,
@@ -109,20 +107,22 @@ export function regenerateCatalog(): Promise<LibraryCatalog> {
       bitrate: d.bitrate,
     }));
     const catalog: LibraryCatalog = { generatedAt: Date.now(), songs };
-    await fs.mkdir(CACHE_DIR, { recursive: true });
-    await fs.writeFile(CATALOG_FILE, `${JSON.stringify(catalog, null, 2)}\n`);
+    await fs.mkdir(scope.cacheDir, { recursive: true });
+    await fs.writeFile(scope.catalogFile, `${JSON.stringify(catalog, null, 2)}\n`);
     return catalog;
   })().finally(() => {
-    generating = null;
+    generatingByUser.delete(scope.userId);
   });
-  return generating;
+
+  generatingByUser.set(scope.userId, job);
+  return job;
 }
 
-export async function readCatalog(): Promise<LibraryCatalog> {
+export async function readCatalog(scope: UserScope = DEFAULT_SCOPE): Promise<LibraryCatalog> {
   try {
-    const raw = await fs.readFile(CATALOG_FILE, 'utf-8');
+    const raw = await fs.readFile(scope.catalogFile, 'utf-8');
     return JSON.parse(raw) as LibraryCatalog;
   } catch {
-    return regenerateCatalog();
+    return regenerateCatalog(scope);
   }
 }

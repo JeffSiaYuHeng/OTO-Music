@@ -1,24 +1,23 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { SONGS_DIR, COVER_EXTENSIONS } from '../core/config';
+import { COVER_EXTENSIONS } from '../core/config';
+import { DEFAULT_SCOPE, type UserScope } from '../core/users';
 import { safeJoin } from '../core/path-guard';
 import { sanitizeFilename } from '../core/text';
-import { writeTags, readTags } from '../download/tagger';
+import { readTags, writeTags } from '../download/tagger';
 import { regenerateCatalog } from './catalog';
 import { recordArtistAlias } from './artist-aliases';
 
-function findCoverFor(base: string): Promise<string | undefined> {
-  return (async () => {
-    for (const ext of COVER_EXTENSIONS) {
-      const candidate = path.join(SONGS_DIR, `${base}${ext}`);
-      const ok = await fs
-        .stat(candidate)
-        .then(() => true)
-        .catch(() => false);
-      if (ok) return candidate;
-    }
-    return undefined;
-  })();
+async function findCoverFor(songsDir: string, base: string): Promise<string | undefined> {
+  for (const ext of COVER_EXTENSIONS) {
+    const candidate = path.join(songsDir, `${base}${ext}`);
+    const exists = await fs
+      .stat(candidate)
+      .then(() => true)
+      .catch(() => false);
+    if (exists) return candidate;
+  }
+  return undefined;
 }
 
 export interface RenamePatch {
@@ -32,20 +31,15 @@ export interface RenamePatch {
 }
 
 export interface UpdateOptions {
-  /**
-   * Skip the catalog rebuild. A bulk sweep touches hundreds of tracks; each
-   * rebuild re-reads and re-parses every file in the library, so rebuilding per
-   * track turns an O(n) job into O(n^2) and stalls for tens of minutes.
-   */
   skipCatalogRebuild?: boolean;
 }
 
-/**
- * Rename an existing track (filename derives from "Artist - Title") and rewrite
- * its tags + cover file so the whole library stays consistent.
- */
-export async function updateTrack(patch: RenamePatch, options: UpdateOptions = {}): Promise<{ filename: string }> {
-  const currentPath = safeJoin(SONGS_DIR, patch.filename);
+export async function updateTrack(
+  patch: RenamePatch,
+  options: UpdateOptions = {},
+  scope: UserScope = DEFAULT_SCOPE,
+): Promise<{ filename: string }> {
+  const currentPath = safeJoin(scope.songsDir, patch.filename);
   const currentBase = path.basename(patch.filename, path.extname(patch.filename));
 
   const existing = await readTags(currentPath);
@@ -55,7 +49,7 @@ export async function updateTrack(patch: RenamePatch, options: UpdateOptions = {
 
   const nextBase = sanitizeFilename(artist && title ? `${artist} - ${title}` : title || currentBase);
   const nextFilename = `${nextBase}.mp3`;
-  const nextPath = safeJoin(SONGS_DIR, nextFilename);
+  const nextPath = safeJoin(scope.songsDir, nextFilename);
 
   if (nextFilename !== path.basename(patch.filename)) {
     if (
@@ -69,17 +63,12 @@ export async function updateTrack(patch: RenamePatch, options: UpdateOptions = {
     await fs.rename(currentPath, nextPath);
   }
 
-  const cover = await findCoverFor(currentBase);
+  const cover = await findCoverFor(scope.songsDir, currentBase);
   if (cover && nextBase !== currentBase) {
     const ext = path.extname(cover);
-    await fs.rename(cover, path.join(SONGS_DIR, `${nextBase}${ext}`)).catch(() => {});
+    await fs.rename(cover, path.join(scope.songsDir, `${nextBase}${ext}`)).catch(() => {});
   }
 
-  /**
-   * A patch that omits track/year/genre means "leave it alone", not "clear it".
-   * Writing undefined here used to wipe years off every enriched track, because
-   * the bulk sweep only supplies the fields it actually found.
-   */
   await writeTags(nextPath, {
     title,
     artist,
@@ -87,24 +76,22 @@ export async function updateTrack(patch: RenamePatch, options: UpdateOptions = {
     track: patch.track ?? existing.trackNumber,
     year: patch.year ?? (existing.year ? String(existing.year) : undefined),
     genre: patch.genre ?? existing.genre,
-    coverPath: await findCoverFor(nextBase),
+    coverPath: await findCoverFor(scope.songsDir, nextBase),
   });
 
-  // When a romanised artist is replaced by its Chinese name, remember the pair
-  // so the imported playlist order still resolves the old spelling.
   if (patch.artist && existing.artist && patch.artist !== existing.artist) {
-    await recordArtistAlias(existing.artist, patch.artist).catch(() => {});
+    await recordArtistAlias(existing.artist, patch.artist, scope).catch(() => {});
   }
 
-  if (!options.skipCatalogRebuild) await regenerateCatalog();
+  if (!options.skipCatalogRebuild) await regenerateCatalog(scope);
   return { filename: nextFilename };
 }
 
-export async function deleteTrack(filename: string): Promise<void> {
-  const target = safeJoin(SONGS_DIR, filename);
+export async function deleteTrack(filename: string, scope: UserScope = DEFAULT_SCOPE): Promise<void> {
+  const target = safeJoin(scope.songsDir, filename);
   const base = path.basename(filename, path.extname(filename));
   await fs.unlink(target);
-  const cover = await findCoverFor(base);
+  const cover = await findCoverFor(scope.songsDir, base);
   if (cover) await fs.unlink(cover).catch(() => {});
-  await regenerateCatalog();
+  await regenerateCatalog(scope);
 }

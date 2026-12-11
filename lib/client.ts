@@ -51,7 +51,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const payload = (await res.json().catch(() => ({ ok: false, error: res.statusText }))) as ApiEnvelope<T>;
 
   if (res.status === 401) {
-    throw new Error('Unauthorized — open the app URL with ?key=<your token> once.');
+    throw new Error('Session expired — please sign in again.');
   }
   if (!res.ok || !payload.ok) throw new Error(payload.error ?? `Request failed (${res.status})`);
   return payload.data as T;

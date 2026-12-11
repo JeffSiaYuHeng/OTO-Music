@@ -1,31 +1,17 @@
-/**
- * Server-side playback state.
- *
- * The audio element lives in the browser, so the server cannot play anything by
- * itself. What it *can* do is hold the authoritative "what should be playing"
- * and push commands to connected clients.
- *
- * This is a single in-memory registry, deliberately not persisted: a restart
- * means no client is playing anything anyway, and stale state would make the
- * MCP tools lie.
- */
+import { DEFAULT_ADMIN_ID } from '../core/users';
 
 export interface NowPlayingInput extends Omit<NowPlaying, 'updatedAt'> {}
 
 export interface NowPlaying {
-  /** Track id, i.e. the filename without extension. */
   id: string;
   title: string;
   artist: string;
   album: string;
   duration: number;
   coverUrl?: string;
-  /** Playback position in seconds, as last reported by the client. */
   position: number;
   playing: boolean;
-  /** Volume 0..1. */
   volume: number;
-  /** Wall-clock time of the last update, for staleness checks. */
   updatedAt: number;
 }
 
@@ -48,72 +34,95 @@ export interface CommandEnvelope {
 type Listener = (envelope: CommandEnvelope) => void;
 type StateListener = (nowPlaying: NowPlaying | null) => void;
 
-const state: { nowPlaying: NowPlaying | null } = { nowPlaying: null };
-const listeners = new Set<Listener>();
-const stateListeners = new Set<StateListener>();
-let seq = 0;
+interface PlayerRoom {
+  nowPlaying: NowPlaying | null;
+  seq: number;
+  pending: CommandEnvelope[];
+  listeners: Set<Listener>;
+  stateListeners: Set<StateListener>;
+}
 
-function broadcastState(): void {
-  for (const listener of stateListeners) {
+const MAX_PENDING = 20;
+const rooms = new Map<string, PlayerRoom>();
+
+function roomFor(userId: string = DEFAULT_ADMIN_ID): PlayerRoom {
+  let room = rooms.get(userId);
+  if (!room) {
+    room = {
+      nowPlaying: null,
+      seq: 0,
+      pending: [],
+      listeners: new Set(),
+      stateListeners: new Set(),
+    };
+    rooms.set(userId, room);
+  }
+  return room;
+}
+
+export function getNowPlaying(userId: string = DEFAULT_ADMIN_ID): NowPlaying | null {
+  return roomFor(userId).nowPlaying;
+}
+
+export function getLatestSeq(userId: string = DEFAULT_ADMIN_ID): number {
+  return roomFor(userId).seq;
+}
+
+function broadcastState(room: PlayerRoom): void {
+  for (const listener of room.stateListeners) {
     try {
-      listener(state.nowPlaying);
+      listener(room.nowPlaying);
     } catch {
-      /* one broken client must not block the others */
+      /* ignore broken subscriber */
     }
   }
 }
 
-/** Commands issued but not yet consumed by a client. */
-const pending: CommandEnvelope[] = [];
-const MAX_PENDING = 20;
-
-export function getNowPlaying(): NowPlaying | null {
-  return state.nowPlaying;
+export function setNowPlaying(
+  next: NowPlayingInput,
+  userId: string = DEFAULT_ADMIN_ID,
+): NowPlaying {
+  const room = roomFor(userId);
+  room.nowPlaying = { ...next, updatedAt: Date.now() };
+  broadcastState(room);
+  return room.nowPlaying;
 }
 
-export function setNowPlaying(next: NowPlayingInput): NowPlaying {
-  state.nowPlaying = { ...next, updatedAt: Date.now() };
-  broadcastState();
-  return state.nowPlaying;
+export function patchNowPlaying(
+  patch: Partial<NowPlaying>,
+  userId: string = DEFAULT_ADMIN_ID,
+): NowPlaying | null {
+  const room = roomFor(userId);
+  if (!room.nowPlaying) return null;
+  room.nowPlaying = { ...room.nowPlaying, ...patch, updatedAt: Date.now() };
+  broadcastState(room);
+  return room.nowPlaying;
 }
 
-export function patchNowPlaying(patch: Partial<NowPlaying>): NowPlaying | null {
-  if (!state.nowPlaying) return null;
-  state.nowPlaying = { ...state.nowPlaying, ...patch, updatedAt: Date.now() };
-  broadcastState();
-  return state.nowPlaying;
+export function clearNowPlaying(userId: string = DEFAULT_ADMIN_ID): void {
+  const room = roomFor(userId);
+  room.nowPlaying = null;
+  broadcastState(room);
 }
 
-export function clearNowPlaying(): void {
-  state.nowPlaying = null;
-  broadcastState();
+export function subscribeState(
+  listener: StateListener,
+  userId: string = DEFAULT_ADMIN_ID,
+): () => void {
+  const room = roomFor(userId);
+  room.stateListeners.add(listener);
+  return () => room.stateListeners.delete(listener);
 }
 
-export function getLatestSeq(): number {
-  return seq;
-}
+export function issue(command: Command, userId: string = DEFAULT_ADMIN_ID): CommandEnvelope {
+  const room = roomFor(userId);
+  room.seq += 1;
+  const envelope: CommandEnvelope = { seq: room.seq, command };
 
-export function subscribeState(listener: StateListener): () => void {
-  stateListeners.add(listener);
-  return () => stateListeners.delete(listener);
-}
+  room.pending.push(envelope);
+  if (room.pending.length > MAX_PENDING) room.pending.shift();
 
-/**
- * Queue a command and deliver it to every connected client.
- *
- * Commands are kept briefly so a client connecting a moment later still
- * receives them. Without that, "play X" issued while the tab was loading would
- * be lost — which is exactly the case when someone asks an assistant to play
- * something and then opens the app.
- */
-export function issue(command: Command): CommandEnvelope {
-  seq += 1;
-  const envelope: CommandEnvelope = { seq, command };
-
-  pending.push(envelope);
-  if (pending.length > MAX_PENDING) pending.shift();
-
-  for (const listener of listeners) {
+  for (const listener of room.listeners) {
     try {
       listener(envelope);
     } catch {
@@ -123,25 +132,25 @@ export function issue(command: Command): CommandEnvelope {
   return envelope;
 }
 
-/** Replay commands newer than `sinceSeq`, for a client that just connected. */
-export function replaySince(sinceSeq: number): CommandEnvelope[] {
-  return pending.filter((e) => e.seq > sinceSeq);
+export function replaySince(sinceSeq: number, userId: string = DEFAULT_ADMIN_ID): CommandEnvelope[] {
+  return roomFor(userId).pending.filter((e) => e.seq > sinceSeq);
 }
 
-export function subscribe(listener: Listener): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+export function subscribe(listener: Listener, userId: string = DEFAULT_ADMIN_ID): () => void {
+  const room = roomFor(userId);
+  room.listeners.add(listener);
+  return () => room.listeners.delete(listener);
 }
 
-export function clientCount(): number {
-  return listeners.size;
+export function clientCount(userId: string = DEFAULT_ADMIN_ID): number {
+  return roomFor(userId).listeners.size;
 }
 
-/** Exposed for tests. */
-export function reset(): void {
-  state.nowPlaying = null;
-  listeners.clear();
-  stateListeners.clear();
-  pending.length = 0;
-  seq = 0;
+/** Exposed for tests. Resets one user's room (or all rooms when userId is omitted). */
+export function reset(userId?: string): void {
+  if (userId) {
+    rooms.delete(userId);
+  } else {
+    rooms.clear();
+  }
 }

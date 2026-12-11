@@ -432,15 +432,6 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-base text-label">
-      {authRequired && !hasKey && (
-        <p
-          role="alert"
-          className="t-caption shrink-0 border-b border-[color-mix(in_srgb,var(--warning)_25%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-4 py-1 text-[var(--warning)]"
-        >
-          <span aria-hidden>! </span>
-          Read-only: open <code className="font-mono">/?key=&lt;token&gt;</code> once to enable downloads and edits.
-        </p>
-      )}
 
       {missingBinaries.length > 0 && (
         <p

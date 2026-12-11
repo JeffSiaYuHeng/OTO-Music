@@ -1,10 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { CACHE_DIR } from '../core/config';
+import { DEFAULT_SCOPE, type UserScope } from '../core/users';
 import { normalizeForMatch } from '../core/text';
 import type { Song } from '../core/types';
 
-const ORDER_FILE = path.join(CACHE_DIR, 'song-order.json');
 
 export interface OrderEntry {
   /** Position in the source list, 0-based. */
@@ -231,9 +230,9 @@ export function buildOrder(songs: Song[], entries: OrderEntry[]): { order: strin
   return { order, unmatched };
 }
 
-export async function readSongOrder(): Promise<SongOrder | null> {
+export async function readSongOrder(scope: UserScope = DEFAULT_SCOPE): Promise<SongOrder | null> {
   try {
-    const raw = await fs.readFile(ORDER_FILE, 'utf-8');
+    const raw = await fs.readFile(scope.orderFile, 'utf-8');
     const parsed = JSON.parse(raw) as SongOrder;
     if (!parsed || !Array.isArray(parsed.entries)) return null;
     return parsed;
@@ -242,13 +241,13 @@ export async function readSongOrder(): Promise<SongOrder | null> {
   }
 }
 
-export async function writeSongOrder(order: SongOrder): Promise<void> {
-  await fs.mkdir(CACHE_DIR, { recursive: true });
-  await fs.writeFile(ORDER_FILE, `${JSON.stringify(order, null, 2)}\n`);
+export async function writeSongOrder(order: SongOrder, scope: UserScope = DEFAULT_SCOPE): Promise<void> {
+  await fs.mkdir(scope.cacheDir, { recursive: true });
+  await fs.writeFile(scope.orderFile, `${JSON.stringify(order, null, 2)}\n`);
 }
 
-export async function clearSongOrder(): Promise<void> {
-  await fs.rm(ORDER_FILE, { force: true });
+export async function clearSongOrder(scope: UserScope = DEFAULT_SCOPE): Promise<void> {
+  await fs.rm(scope.orderFile, { force: true });
 }
 
 /**

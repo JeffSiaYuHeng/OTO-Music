@@ -1,5 +1,6 @@
 import { scanLibrary } from './catalog';
 import { buildOrder, writeSongOrder, type OrderEntry } from './order';
+import { DEFAULT_SCOPE, type UserScope } from '../core/users';
 
 export interface ApplyOrderResult {
   source: string;
@@ -8,15 +9,12 @@ export interface ApplyOrderResult {
   unmatched: Array<{ title: string; artist: string }>;
 }
 
-/**
- * Resolve a source list against the on-disk library, persist the resulting
- * order, and report exactly which entries could not be matched.
- */
 export async function writeSongsOrderFromList(
   source: string,
   entries: Array<{ title: string; artist: string; spotifyId?: string }>,
+  scope: UserScope = DEFAULT_SCOPE,
 ): Promise<ApplyOrderResult> {
-  const library = await scanLibrary();
+  const library = await scanLibrary(scope);
 
   const orderEntries: OrderEntry[] = entries.map((entry, index) => ({
     index,
@@ -27,11 +25,14 @@ export async function writeSongsOrderFromList(
 
   const { order, unmatched } = buildOrder(library, orderEntries);
 
-  await writeSongOrder({
-    source,
-    importedAt: Date.now(),
-    entries: orderEntries,
-  });
+  await writeSongOrder(
+    {
+      source,
+      importedAt: Date.now(),
+      entries: orderEntries,
+    },
+    scope,
+  );
 
   return {
     source,

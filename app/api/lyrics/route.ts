@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkAuth } from "@/src/core/auth";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -156,6 +157,8 @@ async function fetchFromNetease(title: string, artist: string): Promise<LyricsPa
 }
 
 export async function GET(req: Request) {
+  const auth = checkAuth(req, new URL(req.url));
+  if (!auth.ok) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   const { searchParams } = new URL(req.url);
   const id = (searchParams.get("id") || "").trim();
   const title = (searchParams.get("title") || "").trim();

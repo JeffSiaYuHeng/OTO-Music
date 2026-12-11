@@ -4,10 +4,9 @@ import { readPlaylists, writePlaylists, type PlaylistMap } from '@/src/library/p
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-export const GET = withAuth(async () => jsonOk(await readPlaylists()));
+export const GET = withAuth(async ({ scope }) => jsonOk(await readPlaylists(scope)));
 
-/** Replace the whole playlist map: { "Playlist": ["song-id", ...] } */
-export const PUT = withAuth(async ({ req }) => {
+export const PUT = withAuth(async ({ req, scope }) => {
   const body = (await req.json().catch(() => null)) as PlaylistMap | null;
   if (!body || typeof body !== 'object') return jsonError('expected a playlist map', 400);
 
@@ -17,6 +16,6 @@ export const PUT = withAuth(async ({ req }) => {
     const trimmed = name.trim();
     if (trimmed) clean[trimmed] = ids.filter((id): id is string => typeof id === 'string');
   }
-  await writePlaylists(clean);
+  await writePlaylists(clean, scope);
   return jsonOk(clean);
 });

@@ -1,37 +1,37 @@
-/**
- * Device registry for Spotify-Connect-style playback.
- *
- * One device owns the audio; every other connected device is a remote that can
- * control it. Without this, every open tab tries to play the same track at once,
- * which is both wrong and audibly confusing.
- *
- * Device identity lives in the browser (localStorage) so a reload keeps the same
- * device rather than appearing as a new one each time.
- */
+import { DEFAULT_ADMIN_ID } from '../core/users';
 
 export interface Device {
   id: string;
-  /** Human label, e.g. "iPhone", "MacBook Pro". */
   name: string;
-  /** Coarse platform hint used to pick an icon. */
   platform: 'ios' | 'android' | 'macos' | 'windows' | 'linux' | 'web';
-  /** Last time this device was seen, for pruning stale entries. */
   lastSeen: number;
-  /** Whether it currently holds an open control channel. */
   online: boolean;
 }
 
-/**
- * A device is considered gone after this long without a heartbeat. Generous
- * because a phone that sleeps stops sending without telling anyone.
- */
 const STALE_MS = 90_000;
 
-const devices = new Map<string, Device>();
-let activeDeviceId: string | null = null;
+interface DeviceRoom {
+  devices: Map<string, Device>;
+  activeDeviceId: string | null;
+}
 
-export function upsertDevice(input: Omit<Device, 'lastSeen' | 'online'> & Partial<Pick<Device, 'online'>>): Device {
-  const existing = devices.get(input.id);
+const deviceRooms = new Map<string, DeviceRoom>();
+
+function roomFor(userId: string = DEFAULT_ADMIN_ID): DeviceRoom {
+  let room = deviceRooms.get(userId);
+  if (!room) {
+    room = { devices: new Map(), activeDeviceId: null };
+    deviceRooms.set(userId, room);
+  }
+  return room;
+}
+
+export function upsertDevice(
+  input: Omit<Device, 'lastSeen' | 'online'> & Partial<Pick<Device, 'online'>>,
+  userId: string = DEFAULT_ADMIN_ID,
+): Device {
+  const room = roomFor(userId);
+  const existing = room.devices.get(input.id);
   const device: Device = {
     id: input.id,
     name: input.name || existing?.name || 'Unknown device',
@@ -39,77 +39,77 @@ export function upsertDevice(input: Omit<Device, 'lastSeen' | 'online'> & Partia
     lastSeen: Date.now(),
     online: input.online ?? true,
   };
-  devices.set(device.id, device);
-
-  // First device to appear becomes the player; later ones are remotes.
-  if (!activeDeviceId) activeDeviceId = device.id;
+  room.devices.set(device.id, device);
+  if (!room.activeDeviceId) room.activeDeviceId = device.id;
   return device;
 }
 
-export function touchDevice(id: string): void {
-  const device = devices.get(id);
+export function touchDevice(id: string, userId: string = DEFAULT_ADMIN_ID): void {
+  const device = roomFor(userId).devices.get(id);
   if (device) {
     device.lastSeen = Date.now();
     device.online = true;
   }
 }
 
-export function markOffline(id: string): void {
-  const device = devices.get(id);
+export function markOffline(id: string, userId: string = DEFAULT_ADMIN_ID): void {
+  const device = roomFor(userId).devices.get(id);
   if (device) device.online = false;
 }
 
-export function removeDevice(id: string): void {
-  devices.delete(id);
-  if (activeDeviceId === id) {
-    // Hand control to another live device rather than leaving playback orphaned.
-    const next = [...devices.values()].find((d) => d.online);
-    activeDeviceId = next?.id ?? null;
+export function removeDevice(id: string, userId: string = DEFAULT_ADMIN_ID): void {
+  const room = roomFor(userId);
+  room.devices.delete(id);
+  if (room.activeDeviceId === id) {
+    const next = [...room.devices.values()].find((d) => d.online);
+    room.activeDeviceId = next?.id ?? null;
   }
 }
 
-function prune(): void {
+function prune(room: DeviceRoom): void {
   const cutoff = Date.now() - STALE_MS;
-  for (const [id, device] of devices) {
-    if (device.lastSeen < cutoff) removeDevice(id);
+  for (const [id, device] of room.devices) {
+    if (device.lastSeen < cutoff) {
+      room.devices.delete(id);
+      if (room.activeDeviceId === id) {
+        const next = [...room.devices.values()].find((d) => d.online);
+        room.activeDeviceId = next?.id ?? null;
+      }
+    }
   }
 }
 
-export function listDevices(): Device[] {
-  prune();
-  // The active device first: it is the one the UI should foreground.
-  return [...devices.values()].sort((a, b) => {
-    if (a.id === activeDeviceId) return -1;
-    if (b.id === activeDeviceId) return 1;
+export function listDevices(userId: string = DEFAULT_ADMIN_ID): Device[] {
+  const room = roomFor(userId);
+  prune(room);
+  return [...room.devices.values()].sort((a, b) => {
+    if (a.id === room.activeDeviceId) return -1;
+    if (b.id === room.activeDeviceId) return 1;
     return b.lastSeen - a.lastSeen;
   });
 }
 
-export function getActiveDeviceId(): string | null {
-  prune();
-  return activeDeviceId;
+export function getActiveDeviceId(userId: string = DEFAULT_ADMIN_ID): string | null {
+  const room = roomFor(userId);
+  prune(room);
+  return room.activeDeviceId;
 }
 
-export function setActiveDevice(id: string): Device | null {
-  prune();
-  const device = devices.get(id);
+export function setActiveDevice(id: string, userId: string = DEFAULT_ADMIN_ID): Device | null {
+  const room = roomFor(userId);
+  prune(room);
+  const device = room.devices.get(id);
   if (!device) return null;
-  activeDeviceId = id;
+  room.activeDeviceId = id;
   return device;
 }
 
-/**
- * Is this device allowed to produce audio right now?
- *
- * A device with no active player (first ever load) is allowed, so playback works
- * before any transfer has happened.
- */
-export function isActivePlayer(id: string): boolean {
-  const active = getActiveDeviceId();
+export function isActivePlayer(id: string, userId: string = DEFAULT_ADMIN_ID): boolean {
+  const active = getActiveDeviceId(userId);
   return active === null || active === id;
 }
 
-export function resetDevices(): void {
-  devices.clear();
-  activeDeviceId = null;
+export function resetDevices(userId?: string): void {
+  if (userId) deviceRooms.delete(userId);
+  else deviceRooms.clear();
 }
