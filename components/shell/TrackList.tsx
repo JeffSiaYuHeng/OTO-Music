@@ -133,6 +133,7 @@ export default function TrackList({
 
   const heading = playlist ?? {
     home: 'Home',
+    search: 'Search',
     library: 'Library',
     download: 'Add Music',
     recent: 'Recently Added',

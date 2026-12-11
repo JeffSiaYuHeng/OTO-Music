@@ -8,6 +8,7 @@ import HomeView from "./shell/HomeView";
 import TrackList from "./shell/TrackList";
 import GroupGrid from "./shell/GroupGrid";
 import ProfileView from "./shell/ProfileView";
+import SearchView, { type SearchScope } from "./shell/SearchView";
 import type { Group } from "@/src/library/collections";
 import DownloadView from "./shell/DownloadView";
 import PlayBar, { type RepeatMode, type RightPanelMode, type SleepTimerState } from "./shell/PlayBar";
@@ -402,12 +403,38 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const missingBinaries = Object.entries(binaries).filter(([, v]) => !v).map(([k]) => k);
   const downloadActive = tasks.some((t) => t.status === "queued" || t.status === "downloading");
 
-  const [mobileSearchActive, setMobileSearchActive] = useState(false);
+  const prevViewRef = useRef<LibraryView>("home");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchScope, setSearchScope] = useState<SearchScope>("library");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("oto.searchScope");
+      if (saved === "online" || saved === "library") setSearchScope(saved);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    if (view !== "search") {
+      prevViewRef.current = view;
+    }
+  }, [view]);
+
+  const handleSearchScopeChange = (next: SearchScope) => {
+    setSearchScope(next);
+    try {
+      window.localStorage.setItem("oto.searchScope", next);
+    } catch {
+      // ignore
+    }
+  };
 
   const mobileTab: MobileTab =
     view === "download" && !playlist
       ? "add"
-      : mobileSearchActive && view === "songs" && !playlist
+      : view === "search" && !playlist
         ? "search"
         : view === "home" && !playlist
           ? "home"
@@ -415,18 +442,15 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
 
   const handleMobileTab = (tab: MobileTab) => {
     setPlaylist(null);
+    setOpenGroup(null);
     if (tab === "home") {
-      setMobileSearchActive(false);
       setView("home");
     } else if (tab === "library") {
-      setMobileSearchActive(false);
       setView("library");
     } else if (tab === "add") {
-      setMobileSearchActive(false);
       setView("download");
     } else if (tab === "search") {
-      setMobileSearchActive(true);
-      setView("songs");
+      setView("search");
     }
   };
 
@@ -486,12 +510,10 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               currentId={current?.id}
               playing={isPlayingCurrent}
               onSelectView={(v) => {
-                setMobileSearchActive(false);
                 setPlaylist(null);
                 setView(v);
               }}
               onSelectPlaylist={(name) => {
-                setMobileSearchActive(false);
                 setPlaylist(name);
                 setView("songs");
               }}
@@ -506,6 +528,31 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
             />
           ) : view === "account" && !playlist ? (
             <ProfileView />
+          ) : view === "search" && !playlist && !openGroup ? (
+            <SearchView
+              songs={songs}
+              currentId={current?.id}
+              playing={isPlayingCurrent}
+              favoriteIds={favoriteIds}
+              playlistNames={Object.keys(playlistMap).filter((n) => n !== FAV_PLAYLIST)}
+              query={searchQuery}
+              scope={searchScope}
+              onQueryChange={setSearchQuery}
+              onScopeChange={handleSearchScopeChange}
+              onClose={() => {
+                setOpenGroup(null);
+                setView(prevViewRef.current === "search" ? "home" : prevViewRef.current);
+              }}
+              onPlay={play}
+              onOpenGroup={(group) => setOpenGroup(group)}
+              onPlayNext={handlePlayNext}
+              onAddToQueue={handleAddToQueue}
+              onToggleFavorite={(s) => void handleToggleFavorite(s)}
+              onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
+              onEdit={setEditing}
+              onDelete={setDeleting}
+              onRefreshTasks={() => void refreshTasks()}
+            />
           ) : openGroup ? (
             <TrackList
               songs={openGroup.songs}
