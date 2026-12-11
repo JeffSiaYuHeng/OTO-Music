@@ -273,7 +273,19 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     t,
   };
 
-  // Persist last listened song & cue it paused on startup so PWA reloads never lose context
+  const [recentlyPlayedIds, setRecentlyPlayedIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem("oto.recentPlayed.v1");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Persist last listened song & update local Recently Played history for HomeView
   useEffect(() => {
     if (!current?.id) return;
     try {
@@ -281,6 +293,16 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     } catch {
       // ignore
     }
+    setRecentlyPlayedIds((prev) => {
+      if (prev[0] === current.id) return prev;
+      const next = [current.id, ...prev.filter((id) => id !== current.id)].slice(0, 24);
+      try {
+        window.localStorage.setItem("oto.recentPlayed.v1", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   }, [current?.id]);
 
   useEffect(() => {
@@ -886,15 +908,20 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
         />
 
         <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-          {view === "home" && !playlist ? (
+          {view === "home" && !playlist && !openGroup ? (
             <HomeView
               songs={songs}
+              playlistMap={playlistMap}
+              favoriteIds={favoriteIds}
+              recentlyPlayedIds={recentlyPlayedIds}
               currentId={current?.id}
               playing={isPlayingCurrent}
               onPlay={play}
               onPlayAlbum={playAlbum}
               onShuffleAll={shuffleAll}
               onNavigate={setView}
+              onSelectPlaylist={handleSidebarPlaylist}
+              onOpenGroup={setOpenGroup}
             />
           ) : view === "library" && !playlist ? (
             <MobileLibraryHub
