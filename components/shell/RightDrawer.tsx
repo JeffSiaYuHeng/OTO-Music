@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
-import { thumbUrl } from "@/lib/client";
+import { getAccessKey, thumbUrl } from "@/lib/client";
 import { usePlaybackClock } from "@/lib/playback-clock";
 
 interface LyricLine {
@@ -14,7 +14,7 @@ interface LyricsResponse {
   synced: boolean;
   lines: LyricLine[];
   plain: string;
-  source: "lrclib" | "netease" | "none";
+  source: "local" | "lrclib" | "netease" | "none";
 }
 
 interface RightDrawerProps {
@@ -70,10 +70,17 @@ export default function RightDrawer({
       title: songTitle,
       artist: songArtist || "",
       album: songAlbum || "",
-      duration: String(Math.round(seekDuration || songDuration || 0)),
+      duration: String(Math.round(songDuration || 0)),
     });
-    fetch(`/api/lyrics?${params.toString()}`)
-      .then((r) => r.json())
+    const key = getAccessKey();
+    fetch(`/api/lyrics?${params.toString()}`, {
+      credentials: "same-origin",
+      headers: key ? { "x-oto-key": key } : undefined,
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error("Lyrics request failed");
+        return r.json();
+      })
       .then((data: LyricsResponse) => {
         if (!cancelled) setLyrics(data);
       })
@@ -86,7 +93,7 @@ export default function RightDrawer({
     return () => {
       cancelled = true;
     };
-  }, [mode, songId, songTitle, songArtist, songAlbum, songDuration, seekDuration]);
+  }, [mode, songId, songTitle, songArtist, songAlbum, songDuration]);
 
   const activeIdx = useMemo(() => {
     if (!lyrics?.lines?.length) return -1;

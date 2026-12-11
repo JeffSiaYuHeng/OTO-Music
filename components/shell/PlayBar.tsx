@@ -81,6 +81,8 @@ export default function PlayBar({
   const [sleepOpen, setSleepOpen] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
   const [scrubHover, setScrubHover] = useState(false);
+  const scrubbingRef = useRef(false);
+  const scrubTargetRef = useRef<number | null>(null);
   const scrubActive = scrubbing || scrubHover;
 
   /**
@@ -509,8 +511,16 @@ export default function PlayBar({
       }
       const audio = audioRef.current;
       if (!audio) return;
-      audio.currentTime = target;
       setProgress(target);
+      if (audio.readyState < 1) {
+        pendingSeekRef.current = target;
+        return;
+      }
+      try {
+        audio.currentTime = target;
+      } catch {
+        pendingSeekRef.current = target;
+      }
     };
     const onRemotePlayId = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
@@ -708,21 +718,36 @@ export default function PlayBar({
   stepRef.current = step;
   toggleRef.current = toggle;
 
-  function seekTo(clientX: number, el: HTMLElement) {
-    if (!duration) return;
+  const effectiveDuration = duration || song?.duration || 0;
+
+  function calcBarTime(clientX: number, el: HTMLElement): number | null {
+    if (!effectiveDuration) return null;
     const rect = el.getBoundingClientRect();
+    if (!rect.width) return null;
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    const target = ratio * duration;
+    return ratio * effectiveDuration;
+  }
+
+  function commitSeek(target: number) {
     setProgress(target);
     if (!isActiveRef.current) {
       sendControl("seek", { position: target });
       return;
     }
     const audio = audioRef.current;
-    if (audio) audio.currentTime = target;
+    if (!audio) return;
+    if (audio.readyState < 1) {
+      pendingSeekRef.current = target;
+      return;
+    }
+    try {
+      audio.currentTime = target;
+    } catch {
+      pendingSeekRef.current = target;
+    }
   }
 
-  const pct = duration ? Math.min(100, (progress / duration) * 100) : 0;
+  const pct = effectiveDuration ? Math.min(100, Math.max(0, (progress / effectiveDuration) * 100)) : 0;
 
   return (
     <div
@@ -738,9 +763,22 @@ export default function PlayBar({
         // element as a music stream rather than inline media.
         playsInline
         onTimeUpdate={(e) => {
-          if (!scrubbing) setProgress(e.currentTarget.currentTime);
+          if (!scrubbingRef.current) setProgress(e.currentTarget.currentTime);
         }}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || song?.duration || 0)}
+        onLoadedMetadata={(e) => {
+          const el = e.currentTarget;
+          setDuration(el.duration || song?.duration || 0);
+          if (pendingSeekRef.current !== null) {
+            const target = pendingSeekRef.current;
+            pendingSeekRef.current = null;
+            try {
+              el.currentTime = target;
+              setProgress(target);
+            } catch {
+              // ignore
+            }
+          }
+        }}
         onSeeked={(e) => setPositionState(e.currentTarget.currentTime, e.currentTarget.duration)}
         onEnded={() => {
           if (sleepTimer.mode === "track") {
@@ -907,7 +945,7 @@ export default function PlayBar({
                 {fmtTime(progress)}
               </span>
               <span className="tabular text-[13px] font-semibold tracking-tight text-white/85 drop-shadow-sm">
-                -{fmtTime(Math.max(0, duration - progress))}
+                -{fmtTime(Math.max(0, effectiveDuration - progress))}
               </span>
             </div>
 
@@ -916,26 +954,56 @@ export default function PlayBar({
               tabIndex={0}
               aria-label="Seek"
               aria-valuemin={0}
-              aria-valuemax={Math.round(duration)}
+              aria-valuemax={Math.round(effectiveDuration)}
               aria-valuenow={Math.round(progress)}
               onPointerEnter={() => setScrubHover(true)}
               onPointerLeave={() => {
-                if (!scrubbing) setScrubHover(false);
+                if (!scrubbingRef.current) setScrubHover(false);
               }}
               onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
+                const t = calcBarTime(e.clientX, e.currentTarget);
+                if (t === null) return;
+                try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+                scrubbingRef.current = true;
+                scrubTargetRef.current = t;
                 setScrubbing(true);
-                seekTo(e.clientX, e.currentTarget);
+                setProgress(t);
               }}
               onPointerMove={(e) => {
-                if (scrubbing) seekTo(e.clientX, e.currentTarget);
+                if (!scrubbingRef.current) return;
+                const t = calcBarTime(e.clientX, e.currentTarget);
+                if (t === null) return;
+                scrubTargetRef.current = t;
+                setProgress(t);
               }}
               onPointerUp={(e) => {
-                seekTo(e.clientX, e.currentTarget);
+                if (!scrubbingRef.current) return;
+                const t = calcBarTime(e.clientX, e.currentTarget) ?? scrubTargetRef.current;
+                scrubbingRef.current = false;
+                scrubTargetRef.current = null;
                 setScrubbing(false);
                 setScrubHover(false);
+                if (t !== null) commitSeek(t);
               }}
-              className="mt-1 flex h-[10px] cursor-pointer items-end"
+              onPointerCancel={() => {
+                if (!scrubbingRef.current) return;
+                const t = scrubTargetRef.current;
+                scrubbingRef.current = false;
+                scrubTargetRef.current = null;
+                setScrubbing(false);
+                setScrubHover(false);
+                if (t !== null) commitSeek(t);
+              }}
+              onLostPointerCapture={() => {
+                if (!scrubbingRef.current) return;
+                const t = scrubTargetRef.current;
+                scrubbingRef.current = false;
+                scrubTargetRef.current = null;
+                setScrubbing(false);
+                setScrubHover(false);
+                if (t !== null) commitSeek(t);
+              }}
+              className="-mb-1 mt-0.5 flex h-5 cursor-pointer select-none touch-none items-end pb-1"
             >
               <div
                 className={`relative w-full overflow-hidden rounded-full bg-white/25 transition-all duration-200 ease-out ${

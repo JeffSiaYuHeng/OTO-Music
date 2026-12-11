@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
-import { api, fmtTime } from "@/lib/client";
+import { api, fmtTime, getAccessKey } from "@/lib/client";
 import { usePlaybackClock } from "@/lib/playback-clock";
 import type { DeviceInfo } from "@/lib/use-active-device";
 import DevicePicker from "./DevicePicker";
@@ -17,7 +17,7 @@ interface LyricsResponse {
   synced: boolean;
   lines: LyricLine[];
   plain: string;
-  source: "lrclib" | "netease" | "none";
+  source: "local" | "lrclib" | "netease" | "none";
 }
 
 interface FullscreenPlayerProps {
@@ -94,6 +94,10 @@ export default function FullscreenPlayer({
   const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
   const [loadingLyrics, setLoadingLyrics] = useState(true);
   const [scrubbing, setScrubbing] = useState(false);
+  const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const scrubbingRef = useRef(false);
+  const scrubTimeRef = useRef<number | null>(null);
+  const volumeDraggingRef = useRef(false);
   const [closing, setClosing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showCredits, setShowCredits] = useState(false);
@@ -234,10 +238,17 @@ export default function FullscreenPlayer({
       title: song.title,
       artist: song.artist || "",
       album: song.album || "",
-      duration: String(Math.round(duration || song.duration || 0)),
+      duration: String(Math.round(song.duration || 0)),
     });
-    fetch(`/api/lyrics?${params.toString()}`)
-      .then((r) => r.json())
+    const key = getAccessKey();
+    fetch(`/api/lyrics?${params.toString()}`, {
+      credentials: "same-origin",
+      headers: key ? { "x-oto-key": key } : undefined,
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error("Lyrics request failed");
+        return r.json();
+      })
       .then((data: LyricsResponse) => {
         if (!cancelled) setLyrics(data);
       })
@@ -250,7 +261,7 @@ export default function FullscreenPlayer({
     return () => {
       cancelled = true;
     };
-  }, [song.id, song.title, song.artist, song.album, song.duration, duration]);
+  }, [song.id, song.title, song.artist, song.album, song.duration]);
 
   const activeIdx = useMemo(() => {
     if (!lyrics?.lines?.length) return -1;
@@ -272,13 +283,67 @@ export default function FullscreenPlayer({
     }
   }, [activeIdx, rightTab, mobileMode]);
 
-  const pct = duration ? Math.min(100, (progress / duration) * 100) : 0;
+  useEffect(() => {
+    scrubbingRef.current = false;
+    scrubTimeRef.current = null;
+    setScrubbing(false);
+    setScrubTime(null);
+  }, [song.id]);
 
-  function seekPointer(clientX: number, el: HTMLElement) {
-    if (!duration) return;
+  const effectiveDuration = duration || song.duration || 0;
+  const displayProgress = scrubTime !== null ? scrubTime : progress;
+  const pct = effectiveDuration ? Math.min(100, Math.max(0, (displayProgress / effectiveDuration) * 100)) : 0;
+
+  function calcSeekTime(clientX: number, el: HTMLElement): number | null {
+    if (!effectiveDuration) return null;
     const rect = el.getBoundingClientRect();
+    if (!rect.width) return null;
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    onSeek(ratio * duration);
+    return ratio * effectiveDuration;
+  }
+
+  function startScrub(e: React.PointerEvent<HTMLDivElement>) {
+    e.stopPropagation();
+    const t = calcSeekTime(e.clientX, e.currentTarget);
+    if (t === null) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture unsupported
+    }
+    scrubbingRef.current = true;
+    scrubTimeRef.current = t;
+    setScrubbing(true);
+    setScrubTime(t);
+  }
+
+  function moveScrub(e: React.PointerEvent<HTMLDivElement>) {
+    if (!scrubbingRef.current) return;
+    e.stopPropagation();
+    const t = calcSeekTime(e.clientX, e.currentTarget);
+    if (t === null) return;
+    scrubTimeRef.current = t;
+    setScrubTime(t);
+  }
+
+  function endScrub(e: React.PointerEvent<HTMLDivElement>, commit: boolean) {
+    if (!scrubbingRef.current) return;
+    e.stopPropagation();
+    const t = calcSeekTime(e.clientX, e.currentTarget) ?? scrubTimeRef.current;
+    scrubbingRef.current = false;
+    scrubTimeRef.current = null;
+    setScrubbing(false);
+    setScrubTime(null);
+    if (commit && t !== null) {
+      onSeek(t);
+    }
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
   }
 
   const finishDrag = useCallback(() => {
@@ -807,34 +872,29 @@ export default function FullscreenPlayer({
           <div
             role="slider"
             tabIndex={0}
+            data-no-sheet-drag="true"
             aria-label="Seek"
             aria-valuemin={0}
-            aria-valuemax={Math.round(duration)}
-            aria-valuenow={Math.round(progress)}
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setScrubbing(true);
-              seekPointer(e.clientX, e.currentTarget);
-            }}
-            onPointerMove={(e) => {
-              if (scrubbing) seekPointer(e.clientX, e.currentTarget);
-            }}
-            onPointerUp={(e) => {
-              seekPointer(e.clientX, e.currentTarget);
-              setScrubbing(false);
-            }}
-            className="flex h-5 cursor-pointer items-center"
+            aria-valuemax={Math.round(effectiveDuration)}
+            aria-valuenow={Math.round(displayProgress)}
+            onTouchStart={(e) => e.stopPropagation()}
+            onPointerDown={startScrub}
+            onPointerMove={moveScrub}
+            onPointerUp={(e) => endScrub(e, true)}
+            onPointerCancel={(e) => endScrub(e, true)}
+            onLostPointerCapture={(e) => endScrub(e, true)}
+            className="-my-2.5 flex h-10 cursor-pointer select-none touch-none items-center"
           >
-            <div className={`w-full overflow-hidden rounded-full bg-white/25 transition-all duration-200 ease-out ${scrubbing ? "h-[7px]" : "h-[5px]"}`}>
+            <div className={`relative w-full overflow-hidden rounded-full bg-white/25 transition-all duration-150 ease-out ${scrubbing ? "h-[8px]" : "h-[5px]"}`}>
               <div
                 className={`h-full rounded-full bg-white/95 ${scrubbing ? "" : "transition-[width] duration-150 ease-out"}`}
                 style={{ width: `${pct}%` }}
               />
             </div>
           </div>
-          <div className="t-caption-2 tabular flex justify-between text-white/60">
-            <span>{fmtTime(progress)}</span>
-            <span>-{fmtTime(Math.max(0, duration - progress))}</span>
+          <div className="t-caption-2 tabular mt-1 flex justify-between text-white/60">
+            <span>{fmtTime(displayProgress)}</span>
+            <span>-{fmtTime(Math.max(0, effectiveDuration - displayProgress))}</span>
           </div>
 
           <div className="mt-3 flex items-center justify-center gap-10">
@@ -869,23 +929,33 @@ export default function FullscreenPlayer({
             <div
               role="slider"
               tabIndex={0}
+              data-no-sheet-drag="true"
               aria-label="Volume"
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={Math.round(volume * 100)}
+              onTouchStart={(e) => e.stopPropagation()}
               onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
+                e.stopPropagation();
+                try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+                volumeDraggingRef.current = true;
                 const rect = e.currentTarget.getBoundingClientRect();
-                onVolume(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
+                if (rect.width) onVolume(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
               }}
               onPointerMove={(e) => {
-                if (e.buttons !== 1) return;
+                if (!volumeDraggingRef.current) return;
+                e.stopPropagation();
                 const rect = e.currentTarget.getBoundingClientRect();
-                onVolume(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
+                if (rect.width) onVolume(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
               }}
-              className="h-[5px] flex-1 cursor-pointer overflow-hidden rounded-full bg-white/25"
+              onPointerUp={() => { volumeDraggingRef.current = false; }}
+              onPointerCancel={() => { volumeDraggingRef.current = false; }}
+              onLostPointerCapture={() => { volumeDraggingRef.current = false; }}
+              className="-my-3 flex h-8 flex-1 cursor-pointer select-none touch-none items-center"
             >
-              <div className="h-full rounded-full bg-white" style={{ width: `${Math.round(volume * 100)}%` }} />
+              <div className="h-[5px] w-full overflow-hidden rounded-full bg-white/25">
+                <div className="h-full rounded-full bg-white" style={{ width: `${Math.round(volume * 100)}%` }} />
+              </div>
             </div>
             <svg className="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="currentColor">
               <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
@@ -1274,18 +1344,24 @@ export default function FullscreenPlayer({
             aria-valuemax={100}
             aria-valuenow={Math.round(volume * 100)}
             onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
+              try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+              volumeDraggingRef.current = true;
               const rect = e.currentTarget.getBoundingClientRect();
-              onVolume(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
+              if (rect.width) onVolume(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
             }}
             onPointerMove={(e) => {
-              if (e.buttons !== 1) return;
+              if (!volumeDraggingRef.current) return;
               const rect = e.currentTarget.getBoundingClientRect();
-              onVolume(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
+              if (rect.width) onVolume(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
             }}
-            className="h-[6px] w-24 cursor-pointer overflow-hidden rounded-full bg-white/25"
+            onPointerUp={() => { volumeDraggingRef.current = false; }}
+            onPointerCancel={() => { volumeDraggingRef.current = false; }}
+            onLostPointerCapture={() => { volumeDraggingRef.current = false; }}
+            className="-my-2 flex h-6 w-24 cursor-pointer select-none touch-none items-center"
           >
-            <div className="h-full rounded-full bg-white" style={{ width: `${Math.round(volume * 100)}%` }} />
+            <div className="h-[6px] w-full overflow-hidden rounded-full bg-white/25">
+              <div className="h-full rounded-full bg-white" style={{ width: `${Math.round(volume * 100)}%` }} />
+            </div>
           </div>
           <svg className="size-4 text-white/90" viewBox="0 0 24 24" fill="currentColor">
             <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
@@ -1340,34 +1416,28 @@ export default function FullscreenPlayer({
             <div
               role="slider"
               tabIndex={0}
+              data-no-sheet-drag="true"
               aria-label="Seek"
               aria-valuemin={0}
-              aria-valuemax={Math.round(duration)}
-              aria-valuenow={Math.round(progress)}
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setScrubbing(true);
-                seekPointer(e.clientX, e.currentTarget);
-              }}
-              onPointerMove={(e) => {
-                if (scrubbing) seekPointer(e.clientX, e.currentTarget);
-              }}
-              onPointerUp={(e) => {
-                seekPointer(e.clientX, e.currentTarget);
-                setScrubbing(false);
-              }}
-              className="group flex h-4 cursor-pointer items-center"
+              aria-valuemax={Math.round(effectiveDuration)}
+              aria-valuenow={Math.round(displayProgress)}
+              onPointerDown={startScrub}
+              onPointerMove={moveScrub}
+              onPointerUp={(e) => endScrub(e, true)}
+              onPointerCancel={(e) => endScrub(e, true)}
+              onLostPointerCapture={(e) => endScrub(e, true)}
+              className="group -my-1.5 flex h-7 cursor-pointer select-none touch-none items-center"
             >
-              <div className={`w-full overflow-hidden rounded-full bg-white/25 transition-all duration-200 ease-out ${scrubbing ? "h-[7px]" : "h-[5px] group-hover:h-[7px]"}`}>
+              <div className={`w-full overflow-hidden rounded-full bg-white/25 transition-all duration-150 ease-out ${scrubbing ? "h-[8px]" : "h-[5px] group-hover:h-[7px]"}`}>
                 <div
                   className={`h-full rounded-full bg-white/95 ${scrubbing ? "" : "transition-[width] duration-150 ease-out"}`}
                   style={{ width: `${pct}%` }}
                 />
               </div>
             </div>
-            <div className="t-caption-2 tabular flex justify-between text-white/60">
-              <span>{fmtTime(progress)}</span>
-              <span>-{fmtTime(Math.max(0, duration - progress))}</span>
+            <div className="t-caption-2 tabular mt-0.5 flex justify-between text-white/60">
+              <span>{fmtTime(displayProgress)}</span>
+              <span>-{fmtTime(Math.max(0, effectiveDuration - displayProgress))}</span>
             </div>
           </div>
 
