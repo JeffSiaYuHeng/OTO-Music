@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import { thumbUrl } from "@/lib/client";
+import { useLanguage } from "@/lib/i18n";
 import type { Song } from "../types";
 import DevicePicker from "./DevicePicker";
 import type { DeviceInfo } from "@/lib/use-active-device";
@@ -42,6 +43,7 @@ function MobileBottomDock({
   onTogglePlay,
   onNext,
 }: MobileBottomDockProps) {
+  const { t } = useLanguage();
   const [collapsed, setCollapsed] = useState(false);
   const lastScrollTopRef = useRef<WeakMap<EventTarget, number>>(new WeakMap());
 
@@ -81,7 +83,7 @@ function MobileBottomDock({
   const tabs: Array<{ id: MobileTab; label: string; icon: (active: boolean) => React.ReactNode }> = [
     {
       id: "home",
-      label: "Home",
+      label: t("nav.home"),
       icon: (active) => (
         <svg className="size-5" viewBox="0 0 24 24" fill={active ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
           <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
@@ -90,7 +92,7 @@ function MobileBottomDock({
     },
     {
       id: "library",
-      label: "Library",
+      label: t("nav.library"),
       icon: (active) => (
         <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? "2.2" : "1.9"} strokeLinecap="round" strokeLinejoin="round">
           <path d="M9 17.5V5.5l11-2v12" />
@@ -101,7 +103,7 @@ function MobileBottomDock({
     },
     {
       id: "add",
-      label: "Add",
+      label: t("nav.create"),
       icon: (active) => (
         <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? "2.3" : "1.9"} strokeLinecap="round">
           <circle cx="12" cy="12" r="9" />
@@ -112,7 +114,7 @@ function MobileBottomDock({
     },
     {
       id: "search",
-      label: "Search",
+      label: t("nav.search"),
       icon: (active) => (
         <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? "2.4" : "1.9"} strokeLinecap="round">
           <circle cx="11" cy="11" r="7" />

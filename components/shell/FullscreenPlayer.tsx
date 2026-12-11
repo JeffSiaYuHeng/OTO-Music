@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
 import { api, fmtTime, getAccessKey } from "@/lib/client";
+import { useLanguage } from "@/lib/i18n";
 import { usePlaybackClock } from "@/lib/playback-clock";
 import type { DeviceInfo } from "@/lib/use-active-device";
 import DevicePicker from "./DevicePicker";
@@ -85,6 +86,7 @@ export default function FullscreenPlayer({
   starred: starredProp,
   onToggleStar,
 }: FullscreenPlayerProps) {
+  const { t } = useLanguage();
   const clock = usePlaybackClock();
   const progress = progressProp ?? clock.progress;
   const duration = durationProp ?? (clock.duration || song.duration || 0);
@@ -1170,7 +1172,7 @@ export default function FullscreenPlayer({
                   <line x1="8" y1="18" x2="15" y2="18" />
                   <line x1="3" y1="18" x2="5" y2="18" />
                 </svg>
-                <span>Add to Playlist</span>
+                <span>{t("track.addToPlaylist")}</span>
               </button>
               <button
                 type="button"
@@ -1184,7 +1186,7 @@ export default function FullscreenPlayer({
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
                   </svg>
-                  <span>Sleep Timer</span>
+                  <span>{t("player.sleepTimer")}</span>
                 </span>
                 {sleepTimer.mode !== "off" && (
                   <span className="tabular text-xs font-semibold text-[var(--tint-text)]">
@@ -1205,7 +1207,7 @@ export default function FullscreenPlayer({
                   <line x1="3" y1="12" x2="21" y2="12" />
                   <line x1="3" y1="18" x2="21" y2="18" />
                 </svg>
-                <span>View Up Next</span>
+                <span>{t("player.upNext")}</span>
               </button>
               <button
                 type="button"
@@ -1557,14 +1559,14 @@ export default function FullscreenPlayer({
                 </div>
               ) : (
                 <div className="flex h-full flex-col items-center justify-center text-center">
-                  <p className="text-xl font-semibold text-white/60">No lyrics found</p>
+                  <p className="text-xl font-semibold text-white/60">{t("player.noLyrics")}</p>
                   <p className="mt-2 text-sm text-white/40">Searched LRCLIB &amp; NetEase for “{song.title}”</p>
                 </div>
               )}
             </div>
           ) : (
             <div className="no-scrollbar flex-1 overflow-y-auto py-6">
-              <h3 className="mb-4 text-sm font-semibold uppercase tracking-wider text-white/60">Up Next</h3>
+              <h3 className="mb-4 text-sm font-semibold uppercase tracking-wider text-white/60">{t("player.upNext")}</h3>
               {upNext.length === 0 ? (
                 <p className="py-12 text-center text-sm text-white/55">Nothing queued up next.</p>
               ) : (

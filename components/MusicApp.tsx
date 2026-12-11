@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, setAccessKey, getAccessKey } from "@/lib/client";
 import { ToastProvider, useToast } from "./Toast";
+import { LanguageProvider, useLanguage } from "@/lib/i18n";
 import Sidebar, { type LibraryView } from "./shell/Sidebar";
 import HomeView from "./shell/HomeView";
 import TrackList from "./shell/TrackList";
@@ -33,13 +34,16 @@ interface MusicAppProps {
 export default function MusicApp(props: MusicAppProps) {
   return (
     <ToastProvider>
-      <Shell {...props} />
+      <LanguageProvider>
+        <Shell {...props} />
+      </LanguageProvider>
     </ToastProvider>
   );
 }
 
 function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, initialKey, userName }: MusicAppProps) {
   const toast = useToast();
+  const { t } = useLanguage();
   const [hasKey, setHasKey] = useState(false);
   const [songs, setSongs] = useState<Song[]>(initialSongs);
   const [syncedAt, setSyncedAt] = useState(generatedAt);
@@ -731,9 +735,9 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       {editing && <EditModal song={editing} onClose={() => setEditing(null)} onSaved={() => void refreshLibrary()} />}
       {deleting && (
         <ConfirmModal
-          title="Delete song"
-          message={`Delete “${deleting.artist} — ${deleting.title}” from the library? This cannot be undone.`}
-          confirmLabel="Delete"
+          title={t("modal.deleteSongTitle")}
+          message={t("modal.deleteSongMsg", { title: `${deleting.artist} — ${deleting.title}` })}
+          confirmLabel={t("common.delete")}
           danger
           onCancel={() => setDeleting(null)}
           onConfirm={() => void handleDelete(deleting)}
@@ -741,9 +745,9 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       )}
       {deletingPlaylist && (
         <ConfirmModal
-          title="Delete playlist"
-          message={`Delete playlist “${deletingPlaylist}”? Your songs will remain in the library.`}
-          confirmLabel="Delete"
+          title={t("modal.deletePlaylistTitle")}
+          message={t("modal.deletePlaylistMsg", { title: deletingPlaylist })}
+          confirmLabel={t("common.delete")}
           danger
           onCancel={() => setDeletingPlaylist(null)}
           onConfirm={() => void handleDeletePlaylist(deletingPlaylist)}

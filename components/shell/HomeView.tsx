@@ -2,6 +2,7 @@
 
 import { memo, useMemo, useRef } from "react";
 import { thumbUrl } from "@/lib/client";
+import { useLanguage } from "@/lib/i18n";
 import type { Song } from "../types";
 import type { LibraryView } from "./Sidebar";
 
@@ -93,6 +94,7 @@ function HomeView({
   onShuffleAll,
   onNavigate,
 }: HomeViewProps) {
+  const { t } = useLanguage();
   const recentSongs = useMemo(
     () => [...songs].sort((a, b) => b.addedAt - a.addedAt).slice(0, 16),
     [songs],
@@ -134,7 +136,7 @@ function HomeView({
         style={{ paddingTop: "max(var(--space-6), env(safe-area-inset-top))" }}
       >
         <div className="flex items-end justify-between gap-4">
-          <h1 className="t-title-large font-bold tracking-tight text-label">Home</h1>
+          <h1 className="t-title-large font-bold tracking-tight text-label">{t("nav.home")}</h1>
           {songs.length > 0 && (
             <button
               onClick={onShuffleAll}
@@ -143,13 +145,13 @@ function HomeView({
               <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                 <polygon points="6 4 20 12 6 20 6 4" />
               </svg>
-              <span>Play Station</span>
+              <span>{t("home.shuffle")}</span>
             </button>
           )}
         </div>
 
         {/* Top Picks for You */}
-        <Shelf title="Top Picks for You">
+        <Shelf title={t("home.madeForYou")}>
           {/* Card 1: Personal Station */}
           <button
             onClick={onShuffleAll}
@@ -172,8 +174,8 @@ function HomeView({
               className="pointer-events-none absolute -right-10 top-1/2 h-44 w-44 -translate-y-1/2 rotate-45 rounded-3xl bg-white/15"
             />
             <div className="relative z-10">
-              <p className="text-[11px] font-medium text-white/80">Made for You</p>
-              <p className="mt-0.5 text-base font-bold leading-tight text-white">Your Station</p>
+              <p className="text-[11px] font-medium text-white/80">{t("home.madeForYou")}</p>
+              <p className="mt-0.5 text-base font-bold leading-tight text-white">{t("home.station")}</p>
             </div>
           </button>
 
@@ -201,9 +203,9 @@ function HomeView({
               </p>
             </div>
             <div className="relative z-10">
-              <p className="text-[11px] font-medium text-white/85">Made for You</p>
+              <p className="text-[11px] font-medium text-white/85">{t("home.madeForYou")}</p>
               <p className="mt-0.5 line-clamp-2 text-[12px] font-semibold leading-snug text-white">
-                {heavyRotationNames || "Your most played artists"}
+                {heavyRotationNames || t("home.mostPlayed")}
               </p>
             </div>
           </button>
@@ -248,7 +250,7 @@ function HomeView({
         </Shelf>
 
         {/* Recently Added */}
-        <Shelf title="Recently Added" onSeeAll={() => onNavigate("recent")}>
+        <Shelf title={t("home.recentlyAdded")} onSeeAll={() => onNavigate("recent")}>
           {recentSongs.map((song, idx) => {
             const isCurrent = song.id === currentId;
             return (
@@ -290,7 +292,7 @@ function HomeView({
 
         {/* Albums For You */}
         {featuredAlbums.length > 0 && (
-          <Shelf title="Albums For You" onSeeAll={() => onNavigate("albums")}>
+          <Shelf title={t("home.albumsForYou")} onSeeAll={() => onNavigate("albums")}>
             {featuredAlbums.map((item, idx) => (
               <button
                 key={item.album}

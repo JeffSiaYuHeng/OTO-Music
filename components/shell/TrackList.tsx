@@ -3,6 +3,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
 import { fmtTime, thumbUrl } from "@/lib/client";
+import { useLanguage } from "@/lib/i18n";
 import type { LibraryView } from "./Sidebar";
 
 type SortKey = "default" | "title" | "artist" | "album" | "year" | "duration";
@@ -88,6 +89,7 @@ function TrackList({
   favoriteIds,
   onToggleFavorite,
 }: TrackListProps) {
+  const { t } = useLanguage();
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [sort, setSort] = useState<SortKey>("default");
@@ -224,23 +226,25 @@ function TrackList({
   }, [songs, query, sort, view]);
 
   const heading =
-    playlist ??
-    {
-      home: "Home",
-      search: "Search",
-      library: "Library",
-      download: "Add Music",
-      recent: "Recently Added",
-      artists: "Artists",
-      albums: "Albums",
-      songs: "Songs",
-      account: "Account",
-    }[view];
+    playlist === "Favourite Songs"
+      ? t("nav.favorites")
+      : (playlist ??
+        ({
+          home: t("nav.home"),
+          search: t("nav.search"),
+          library: t("nav.library"),
+          download: t("nav.addMusic"),
+          recent: t("nav.recent"),
+          artists: t("nav.artists"),
+          albums: t("nav.albums"),
+          songs: t("nav.songs"),
+          account: t("nav.account"),
+        }[view] ?? "OTO Music"));
 
   const isFavourites = playlist === "Favourite Songs";
   const ownerLine = subtitle ?? userName ?? "OTO Music";
   const durLabel = useMemo(() => fmtTotalDuration(visible), [visible]);
-  const metaLine = `${visible.length.toLocaleString()} ${visible.length === 1 ? "song" : "songs"}${durLabel ? ` · ${durLabel}` : ""}`;
+  const metaLine = `${visible.length.toLocaleString()} ${visible.length === 1 ? t("track.songTotal") : t("track.songsTotal", { count: visible.length })}${durLabel ? ` · ${durLabel}` : ""}`;
   const compactBarVisible = scrollTop > Math.max(84, heroH - 96);
 
   const handleBack = () => {
@@ -360,7 +364,7 @@ function TrackList({
                 className="absolute right-0 top-[calc(100%+8px)] z-40 w-48 overflow-hidden rounded-[16px] border border-white/15 bg-[#1c1c1e] p-1 text-white shadow-2xl"
               >
                 <p className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/40">
-                  Sort By
+                  {t("track.sort")}
                 </p>
                 {SORT_OPTIONS.map(([val, label]) => {
                   const selected = sort === val;
@@ -518,7 +522,7 @@ function TrackList({
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                   <polygon points="6,4 20,12 6,20" />
                 </svg>
-                <span>Play</span>
+                <span>{t("track.playAll")}</span>
               </button>
 
               <div className="relative">

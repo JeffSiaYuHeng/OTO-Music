@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
 import { getAccessKey, thumbUrl } from "@/lib/client";
+import { useLanguage } from "@/lib/i18n";
 import { usePlaybackClock } from "@/lib/playback-clock";
 
 interface LyricLine {
@@ -44,6 +45,7 @@ export default function RightDrawer({
   onOpenFullscreen,
   onClose,
 }: RightDrawerProps) {
+  const { t } = useLanguage();
   const clock = usePlaybackClock();
   const progress = progressProp ?? clock.progress;
   const duration = durationProp ?? (clock.duration || song?.duration || 0);
@@ -137,7 +139,7 @@ export default function RightDrawer({
       <div className="relative z-10 flex items-center justify-between border-b border-[var(--sep)] px-4 py-3">
         <div>
           <h2 className="text-[13px] font-bold text-label">
-            {mode === "queue" ? "Continue Playing" : "Lyrics"}
+            {mode === "queue" ? t("player.upNext") : t("player.lyrics")}
           </h2>
           {mode === "queue" && song && (
             <p className="t-caption-2 truncate text-label-3">From {song.album !== "Unknown Album" ? song.album : "Library"}</p>

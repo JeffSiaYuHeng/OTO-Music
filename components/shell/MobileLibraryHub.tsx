@@ -2,6 +2,7 @@
 
 import { memo, useMemo, useState } from "react";
 import { thumbUrl } from "@/lib/client";
+import { useLanguage } from "@/lib/i18n";
 import type { Song } from "../types";
 import type { LibraryView } from "./Sidebar";
 
@@ -28,6 +29,7 @@ function MobileLibraryHub({
   onCreatePlaylist,
   onPlay,
 }: MobileLibraryHubProps) {
+  const { t } = useLanguage();
   const [showPlaylists, setShowPlaylists] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
@@ -40,7 +42,7 @@ function MobileLibraryHub({
   const rows: Array<{ id: LibraryView; label: string; icon: React.ReactNode }> = [
     {
       id: "artists",
-      label: "Artists",
+      label: t("nav.artists"),
       icon: (
         <svg className="size-5 text-[var(--tint)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 2.5a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0v-4a3 3 0 0 0-3-3z" />
@@ -51,7 +53,7 @@ function MobileLibraryHub({
     },
     {
       id: "albums",
-      label: "Albums",
+      label: t("nav.albums"),
       icon: (
         <svg className="size-5 text-[var(--tint)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
           <rect x="3.5" y="3.5" width="17" height="17" rx="3" />
@@ -61,7 +63,7 @@ function MobileLibraryHub({
     },
     {
       id: "songs",
-      label: "Songs",
+      label: t("nav.songs"),
       icon: (
         <svg className="size-5 text-[var(--tint)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
           <path d="M9 17.5V5.5l11-2v12" />
@@ -72,7 +74,7 @@ function MobileLibraryHub({
     },
     {
       id: "download",
-      label: "Add & Downloaded",
+      label: t("nav.addDownloaded"),
       icon: (
         <svg className="size-5 text-[var(--tint)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
           <circle cx="12" cy="12" r="9" />
@@ -84,7 +86,7 @@ function MobileLibraryHub({
       // The account page must be reachable on a phone; the sidebar that hosts
       // it on desktop is hidden below md.
       id: "account",
-      label: "Account",
+      label: t("nav.account"),
       icon: (
         <svg className="size-5 text-[var(--tint)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
           <circle cx="12" cy="8" r="3.6" />
@@ -101,7 +103,7 @@ function MobileLibraryHub({
         style={{ paddingTop: "max(var(--space-5), env(safe-area-inset-top))" }}
       >
         <div className="flex items-center justify-between">
-          <h1 className="text-[30px] font-bold tracking-tight text-label">Library</h1>
+          <h1 className="text-[30px] font-bold tracking-tight text-label">{t("nav.library")}</h1>
           <button
             type="button"
             onClick={() => {
@@ -129,7 +131,7 @@ function MobileLibraryHub({
             <svg className="size-5 text-[var(--tint)]" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
               <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
             </svg>
-            <span className="flex-1 text-[16px] font-medium text-label">Favourite Songs</span>
+            <span className="flex-1 text-[16px] font-medium text-label">{t("nav.favorites")}</span>
             <span className="text-xs text-label-3">{favoriteCount}</span>
             <svg className="size-4 text-label-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <polyline points="9 18 15 12 9 6" />
@@ -149,7 +151,7 @@ function MobileLibraryHub({
               <circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none" />
               <circle cx="4.5" cy="17.5" r="1.1" fill="currentColor" stroke="none" />
             </svg>
-            <span className="flex-1 text-[16px] font-medium text-label">Playlists</span>
+            <span className="flex-1 text-[16px] font-medium text-label">{t("nav.playlists")}</span>
             <span className="text-xs text-label-3">{playlists.length}</span>
             <svg
               className={`size-4 text-label-3 transition-transform ${showPlaylists ? "rotate-90" : ""}`}
@@ -229,7 +231,7 @@ function MobileLibraryHub({
 
         {/* Recently Added 2-Column Grid */}
         <div className="mt-6">
-          <h2 className="mb-3 text-[19px] font-bold tracking-tight text-label">Recently Added</h2>
+          <h2 className="mb-3 text-[19px] font-bold tracking-tight text-label">{t("home.recentlyAdded")}</h2>
           <div className="grid grid-cols-2 gap-3.5">
             {recentSongs.map((song) => {
               const isCurrent = song.id === currentId;

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useLanguage } from '@/lib/i18n';
 import type { Song } from './types';
 
 /** §7.6 Sheet container: 28px top radius, enter 380ms / exit 200ms. */
@@ -167,12 +168,13 @@ export function ConfirmModal({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const { t } = useLanguage();
   return (
     <Modal title={title} onClose={onCancel}>
       <p className="t-body text-label-2">{message}</p>
       <div className="mt-5 flex gap-2">
         <button onClick={onCancel} className="press t-body flex-1 rounded-[var(--r-md)] border border-[var(--sep)] py-2.5">
-          Cancel
+          {t("common.cancel")}
         </button>
         {/* §7.2: destructive is danger TEXT, never a primary fill */}
         <button

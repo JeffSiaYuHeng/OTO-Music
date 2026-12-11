@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, fmtTime, getAccessKey } from "@/lib/client";
+import { previewController } from "@/lib/preview-player";
+import { useLanguage } from "@/lib/i18n";
 import { useToast } from "../Toast";
 import type { DownloadTask } from "../types";
 
@@ -94,6 +96,7 @@ function fmtRelative(ts: number): string {
 
 export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }: DownloadViewProps) {
   const toast = useToast();
+  const { t } = useLanguage();
   const [mode, setMode] = useState<Mode>("search");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -103,7 +106,6 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   const [queuedIds, setQueuedIds] = useState<Record<string, boolean>>({});
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [busyTaskIds, setBusyTaskIds] = useState<Record<string, boolean>>({});
-  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Batch / URL mode state
   const [rawQuery, setRawQuery] = useState("");
@@ -111,9 +113,13 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   const [dupes, setDupes] = useState<{ query: string; matches: DuplicateMatch[] } | null>(null);
 
   useEffect(() => {
+    return previewController.subscribe(setPreviewId);
+  }, []);
+
+  useEffect(() => {
     onRefreshTasks();
     return () => {
-      previewAudioRef.current?.pause();
+      previewController.stop();
     };
   }, [onRefreshTasks]);
 
@@ -184,21 +190,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   }
 
   function togglePreview(item: SearchResult) {
-    if (!item.previewUrl) return;
-    if (previewId === item.id) {
-      previewAudioRef.current?.pause();
-      setPreviewId(null);
-      return;
-    }
-    if (!previewAudioRef.current) {
-      previewAudioRef.current = new Audio();
-      previewAudioRef.current.onended = () => setPreviewId(null);
-    }
-    previewAudioRef.current.src = item.previewUrl;
-    void previewAudioRef.current
-      .play()
-      .then(() => setPreviewId(item.id))
-      .catch(() => setPreviewId(null));
+    previewController.toggle(item);
   }
 
   async function enqueueItem(item: SearchResult, force = false) {
@@ -302,9 +294,9 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
           {/* Header + 3-Tab Switcher (Search · URL · Status) */}
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h1 className="t-title-large font-bold tracking-tight text-label">Add Music</h1>
+              <h1 className="t-title-large font-bold tracking-tight text-label">{t("dl.title")}</h1>
               <p className="t-footnote mt-1 max-w-md text-label-3">
-                Search with 30s preview, paste a URL, or track download status.
+                {t("dl.subtitle")}
               </p>
             </div>
 
@@ -314,9 +306,9 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
             >
               {(
                 [
-                  ["search", "Search", "Search & Download"],
-                  ["url", "URL", "URL / Batch"],
-                  ["status", "Status", "Download Status"],
+                  ["search", t("dl.tabSearch"), t("dl.tabSearch")],
+                  ["url", t("dl.tabUrl"), t("dl.tabUrl")],
+                  ["status", t("dl.tabStatus"), t("dl.tabStatus")],
                 ] as const
               ).map(([id, short, full]) => {
                 const isStatus = id === "status";
@@ -381,7 +373,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                     type="search"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="Song, artist, or album…"
+                    placeholder={t("dl.searchPlaceholder")}
                     className="t-subheadline h-11 w-full rounded-full border border-[var(--sep-glass)] bg-surface pl-11 pr-4 text-label outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
                   />
                 </div>
@@ -390,7 +382,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                   disabled={searching || !searchTerm.trim()}
                   className="press h-11 shrink-0 rounded-full bg-[var(--tint)] px-6 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
                 >
-                  {searching ? "Searching…" : "Search"}
+                  {searching ? t("dl.searching") : t("dl.searchBtn")}
                 </button>
               </form>
 
@@ -403,11 +395,11 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="size-2 shrink-0 animate-pulse rounded-full bg-[var(--tint)]" />
                     <span className="truncate text-[13.5px] font-medium text-white">
-                      {counts.active} {counts.active === 1 ? "download" : "downloads"} in progress
+                      {counts.active === 1 ? t("dl.inProgressSingle") : t("dl.inProgress", { count: counts.active })}
                     </span>
                   </div>
                   <span className="shrink-0 text-[13px] font-semibold text-[var(--tint-text)]">
-                    View Status →
+                    {t("dl.viewStatus")}
                   </span>
                 </button>
               )}
@@ -460,7 +452,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
 
                         {item.inLibrary ? (
                           <span className="t-caption shrink-0 rounded-full bg-[color-mix(in_srgb,var(--success)_18%,transparent)] px-3 py-1 font-medium text-[var(--success)]">
-                            ✓ In Library
+                            ✓ {t("search.inLibrary")}
                           </span>
                         ) : queued ? (
                           <button
@@ -468,7 +460,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                             onClick={() => setMode("status")}
                             className="press t-caption shrink-0 rounded-full bg-white/10 px-3 py-1 font-medium text-label-2 hover:bg-white/15"
                           >
-                            Queued →
+                            {t("dl.statusQueued")} →
                           </button>
                         ) : (
                           <button
@@ -476,7 +468,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                             onClick={() => void enqueueItem(item)}
                             className="press shrink-0 rounded-full bg-[var(--tint)] px-4 py-1.5 text-xs font-semibold text-white hover:brightness-110"
                           >
-                            + Add
+                            + {t("dl.downloadBtn")}
                           </button>
                         )}
                       </li>

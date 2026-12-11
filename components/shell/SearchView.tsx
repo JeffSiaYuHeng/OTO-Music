@@ -2,6 +2,8 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { api, thumbUrl } from "@/lib/client";
+import { previewController } from "@/lib/preview-player";
+import { useLanguage } from "@/lib/i18n";
 import { groupByAlbum, groupByArtist, type Group } from "@/src/library/collections";
 import { useToast } from "../Toast";
 import type { DownloadTask, Song } from "../types";
@@ -148,8 +150,8 @@ function SearchView({
   onRefreshTasks,
 }: SearchViewProps) {
   const toast = useToast();
+  const { t } = useLanguage();
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const [recents, setRecents] = useState<RecentEntry[]>(() => loadRecents());
   const [onlineResults, setOnlineResults] = useState<OnlineResult[]>([]);
@@ -160,10 +162,14 @@ function SearchView({
   const [menuSong, setMenuSong] = useState<Song | null>(null);
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
 
+  useEffect(() => {
+    return previewController.subscribe(setPreviewId);
+  }, []);
+
   // Clean up preview audio on unmount
   useEffect(() => {
     return () => {
-      previewAudioRef.current?.pause();
+      previewController.stop();
     };
   }, []);
 
@@ -285,25 +291,11 @@ function SearchView({
   }
 
   function stopPreview() {
-    previewAudioRef.current?.pause();
-    setPreviewId(null);
+    previewController.stop();
   }
 
   function togglePreview(item: { id: string; previewUrl: string }) {
-    if (!item.previewUrl) return;
-    if (previewId === item.id) {
-      stopPreview();
-      return;
-    }
-    if (!previewAudioRef.current) {
-      previewAudioRef.current = new Audio();
-      previewAudioRef.current.onended = () => setPreviewId(null);
-    }
-    previewAudioRef.current.src = item.previewUrl;
-    void previewAudioRef.current
-      .play()
-      .then(() => setPreviewId(item.id))
-      .catch(() => setPreviewId(null));
+    previewController.toggle(item);
   }
 
   async function enqueueOnline(item: {
@@ -468,7 +460,7 @@ function SearchView({
                     else onClose();
                   }
                 }}
-                placeholder="Artists, Songs, Albums & More"
+                placeholder={t("search.placeholder")}
                 enterKeyHint="search"
                 autoComplete="off"
                 autoCorrect="off"
@@ -542,7 +534,7 @@ function SearchView({
                 scope === "online" ? "text-white" : "text-white/70 hover:text-white/90"
               }`}
             >
-              OTO Music
+              {t("search.scopeOnline")}
             </button>
             <button
               type="button"
@@ -553,7 +545,7 @@ function SearchView({
                 scope === "library" ? "text-white" : "text-white/70 hover:text-white/90"
               }`}
             >
-              Library
+              {t("search.scopeLibrary")}
             </button>
           </div>
         </div>
@@ -567,7 +559,7 @@ function SearchView({
             <div>
               <div className="flex items-baseline justify-between px-4 pb-2.5 pt-2 md:px-7">
                 <h2 className="text-[18px] font-bold tracking-[-0.02em] text-white">
-                  Recently Searched
+                  {t("search.recent")}
                 </h2>
                 {resolvedRecents.length > 0 && (
                   <button
@@ -575,7 +567,7 @@ function SearchView({
                     onClick={clearRecents}
                     className="press text-[15px] font-medium text-[var(--tint-text)] transition-opacity hover:opacity-80"
                   >
-                    Clear
+                    {t("search.clear")}
                   </button>
                 )}
               </div>
@@ -586,8 +578,8 @@ function SearchView({
                     <p className="text-[15px] font-medium text-white/50">No Recent Searches</p>
                     <p className="mt-1.5 text-[13px] text-white/35">
                       {scope === "library"
-                        ? "Search artists, songs, and albums in your library."
-                        : "Search OTO Music to preview and download tracks."}
+                        ? t("search.noResults", { query: trimmed })
+                        : t("search.prompt")}
                     </p>
                   </div>
                 ) : (

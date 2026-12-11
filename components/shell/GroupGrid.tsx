@@ -2,6 +2,7 @@
 
 import { memo, useMemo, useState } from 'react';
 import { thumbUrl } from '@/lib/client';
+import { useLanguage } from '@/lib/i18n';
 import type { Song } from '../types';
 import type { Group } from '@/src/library/collections';
 import { filterGroups, groupByAlbum, groupByArtist } from '@/src/library/collections';
@@ -19,6 +20,7 @@ interface GroupGridProps {
  * entries real rather than a renamed song list.
  */
 function GroupGrid({ songs, mode, onOpenGroup, onBack }: GroupGridProps) {
+  const { t } = useLanguage();
   const [query, setQuery] = useState('');
 
   const groups = useMemo(() => {
@@ -42,12 +44,12 @@ function GroupGrid({ songs, mode, onOpenGroup, onBack }: GroupGridProps) {
               </svg>
             </button>
           )}
-          <h1 className="t-title-1 font-bold">{mode === 'albums' ? 'Albums' : 'Artists'}</h1>
+          <h1 className="t-title-1 font-bold">{mode === 'albums' ? t("nav.albums") : t("nav.artists")}</h1>
         </div>
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={mode === 'albums' ? 'Search albums' : 'Search artists'}
+          placeholder={mode === 'albums' ? t("nav.albums") : t("nav.artists")}
           aria-label={mode === 'albums' ? 'Search albums' : 'Search artists'}
           className="t-subheadline w-full max-w-sm rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-3 py-1.5 outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
         />

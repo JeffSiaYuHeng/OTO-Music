@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Song } from "../types";
 import { fmtTime, getAccessKey, thumbUrl } from "@/lib/client";
 import { setPlaybackClock } from "@/lib/playback-clock";
+import { previewController } from "@/lib/preview-player";
 import type { DeviceInfo } from "@/lib/use-active-device";
 import DevicePicker from "./DevicePicker";
 import {
@@ -798,6 +799,7 @@ export default function PlayBar({
         // element as a music stream rather than inline media.
         playsInline
         onPlay={(e) => {
+          previewController.stop();
           const el = e.currentTarget;
           setPlaying(true);
           setPlaybackState("playing");

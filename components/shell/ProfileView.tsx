@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { setAccessKey } from '@/lib/client';
+import { useLanguage } from '@/lib/i18n';
 
 interface Profile {
   id: string;
@@ -74,6 +75,7 @@ function inviteUrlFor(token: string): string {
 }
 
 export default function ProfileView({ onBack }: { onBack?: () => void }) {
+  const { t, lang, setLang } = useLanguage();
   const [me, setMe] = useState<Profile | null>(null);
   const [user, setUser] = useState<AccountUser | null>(null);
   const [authRequired, setAuthRequired] = useState(true);
@@ -436,6 +438,44 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
           </p>
         )}
 
+        {/* Preferences / Language Section */}
+        <div className="mb-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
+          <h2 className="t-title-3 font-semibold">{t("settings.preferences")}</h2>
+          <p className="t-caption mt-0.5 text-label-3">
+            {t("settings.languageDesc")}
+          </p>
+
+          <div className="mt-3">
+            <span className="t-caption mb-1.5 block font-medium text-label-2">
+              {t("settings.language")}
+            </span>
+            <div className="inline-flex rounded-xl border border-[var(--sep)] bg-surface-2 p-1">
+              <button
+                type="button"
+                onClick={() => setLang("en")}
+                className={`press px-4 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                  lang === "en"
+                    ? "bg-[var(--tint)] text-white shadow-sm"
+                    : "text-label-2 hover:text-label"
+                }`}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang("zh")}
+                className={`press px-4 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                  lang === "zh"
+                    ? "bg-[var(--tint)] text-white shadow-sm"
+                    : "text-label-2 hover:text-label"
+                }`}
+              >
+                简体中文
+              </button>
+            </div>
+          </div>
+        </div>
+
         {/* Admin Section: User Management & First-Time Invite Links */}
         {user?.role === 'admin' && (
           <div className="mb-4 rounded-[var(--r-lg)] border border-[color-mix(in_srgb,var(--tint)_35%,var(--sep))] bg-surface p-4">
@@ -625,7 +665,7 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
         {/* Own account credentials */}
         {user && (
           <form onSubmit={(e) => void saveAccount(e)} className="rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
-            <h2 className="t-title-3 font-semibold">My Login & Password</h2>
+            <h2 className="t-title-3 font-semibold">{t("settings.loginAndPassword")}</h2>
             {!user.hasPassword && (
               <p className="t-caption mt-1 text-[var(--warning)]">
                 Set a username and password so you can sign in cleanly without the access token.
@@ -633,7 +673,7 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
             )}
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="block">
-                <span className="t-caption mb-1 block text-label-2">Display name</span>
+                <span className="t-caption mb-1 block text-label-2">{t("settings.displayName")}</span>
                 <input
                   value={acctDisplayName}
                   onChange={(e) => setAcctDisplayName(e.target.value)}
@@ -642,7 +682,7 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
                 />
               </label>
               <label className="block">
-                <span className="t-caption mb-1 block text-label-2">Username</span>
+                <span className="t-caption mb-1 block text-label-2">{t("settings.username")}</span>
                 <input
                   value={acctUsername}
                   onChange={(e) => setAcctUsername(e.target.value)}
@@ -655,7 +695,7 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
               </label>
               {user.hasPassword && (
                 <label className="block">
-                  <span className="t-caption mb-1 block text-label-2">Current password</span>
+                  <span className="t-caption mb-1 block text-label-2">{t("settings.currentPassword")}</span>
                   <input
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
@@ -667,7 +707,7 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
                 </label>
               )}
               <label className="block">
-                <span className="t-caption mb-1 block text-label-2">{user.hasPassword ? 'New password' : 'Set password (min 6 chars)'}</span>
+                <span className="t-caption mb-1 block text-label-2">{user.hasPassword ? t("settings.newPassword") : t("settings.newPassword")}</span>
                 <input
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
@@ -683,14 +723,14 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
               disabled={savingAccount}
               className="press t-caption mt-3 rounded-[var(--r-sm)] bg-accent px-4 py-2 font-semibold text-on-accent disabled:opacity-40"
             >
-              {savingAccount ? 'Saving…' : 'Save my account'}
+              {savingAccount ? '…' : t("settings.saveAccount")}
             </button>
           </form>
         )}
 
         {/* This device */}
         <div className="mt-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
-          <h2 className="t-title-3 font-semibold">This device</h2>
+          <h2 className="t-title-3 font-semibold">{t("settings.thisDevice")}</h2>
           {me ? (
             <>
               <p className="t-caption mt-1 text-label-3">
@@ -699,7 +739,7 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
               </p>
 
               <label className="mt-4 block">
-                <span className="t-caption mb-1.5 block text-label-2">Device name</span>
+                <span className="t-caption mb-1.5 block text-label-2">{t("settings.deviceName")}</span>
                 <div className="flex gap-2">
                   <input
                     value={draftName}
@@ -715,7 +755,7 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
                     disabled={savingDevice || !draftName.trim() || draftName.trim() === me.name}
                     className="press t-caption shrink-0 rounded-[var(--r-sm)] bg-accent px-3 py-2 font-semibold text-on-accent disabled:opacity-40"
                   >
-                    {savingDevice ? 'Saving…' : 'Save'}
+                    {savingDevice ? '…' : t("settings.save")}
                   </button>
                 </div>
               </label>
@@ -727,7 +767,7 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
 
         {/* Playback output */}
         <div className="mt-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
-          <h2 className="t-title-3 font-semibold">Playback output</h2>
+          <h2 className="t-title-3 font-semibold">{t("settings.playbackOutput")}</h2>
           {devices.length === 0 ? (
             <p className="t-caption mt-2 text-label-3">No other devices are connected.</p>
           ) : (
@@ -753,9 +793,9 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
 
         {/* Signed-in browsers */}
         <div className="mt-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
-          <h2 className="t-title-3 font-semibold">Signed-in browsers</h2>
+          <h2 className="t-title-3 font-semibold">{t("settings.signedInBrowsers")}</h2>
           <p className="t-caption mt-1 text-label-3">
-            Each browser holds a long-lived session for your account. Revoking one signs it out.
+            {t("settings.sessionsDesc")}
           </p>
           {profiles.length === 0 ? (
             <p className="t-caption mt-2 text-label-3">None.</p>
@@ -799,7 +839,7 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
             onClick={() => void signOut()}
             className="press t-body mt-6 w-full rounded-[var(--r-md)] border border-[color-mix(in_srgb,var(--danger)_45%,transparent)] py-2.5 font-semibold text-[var(--danger)]"
           >
-            Sign out of this device
+            {t("settings.signOut")}
           </button>
         )}
       </div>

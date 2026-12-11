@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import type { Song } from './types';
 import { fmtTime } from '@/lib/client';
+import { useLanguage } from '@/lib/i18n';
 
 type SortKey = 'added' | 'title' | 'artist';
 
@@ -17,6 +18,7 @@ interface SongGridProps {
 
 /** Library grid — §6.3 responsive columns, §2.3 cascade entry. */
 export default function SongGrid({ songs, currentId, onPlay, onEdit, onDelete, onEnrich }: SongGridProps) {
+  const { t } = useLanguage();
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('added');
 
@@ -50,9 +52,9 @@ export default function SongGrid({ songs, currentId, onPlay, onEdit, onDelete, o
           aria-label="Sort library"
           className="t-body rounded-[var(--r-md)] border border-[var(--sep)] bg-surface-2 px-3 py-2 outline-none focus:border-[var(--tint)]"
         >
-          <option value="added">Recently added</option>
-          <option value="title">Title A–Z</option>
-          <option value="artist">Artist A–Z</option>
+          <option value="added">{t("track.sortRecent")}</option>
+          <option value="title">{t("track.sortTitle")}</option>
+          <option value="artist">{t("track.sortArtist")}</option>
         </select>
         <span className="t-footnote tabular text-label-3">{visible.length} tracks</span>
       </div>

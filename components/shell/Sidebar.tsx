@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useMemo, useState } from "react";
+import { useLanguage } from "@/lib/i18n";
 import type { Song } from "../types";
 
 export type LibraryView =
@@ -126,6 +127,7 @@ function Sidebar({
   onOpenDownload,
   downloadActive,
 }: SidebarProps) {
+  const { t } = useLanguage();
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
 
@@ -158,7 +160,7 @@ function Sidebar({
           <Row
             active={!playlist && view === "home"}
             icon={<NavIcon id="home" active={!playlist && view === "home"} />}
-            label="Home"
+            label={t("nav.home")}
             onClick={() => {
               onPlaylist(null);
               onView("home");
@@ -167,7 +169,7 @@ function Sidebar({
           <Row
             active={!playlist && view === "search"}
             icon={<NavIcon id="search" active={!playlist && view === "search"} />}
-            label="Search"
+            label={t("nav.search")}
             onClick={() => {
               onPlaylist(null);
               onView("search");
@@ -175,7 +177,7 @@ function Sidebar({
           />
         </ul>
 
-        <Section title="Library" className="mt-5">
+        <Section title={t("nav.library")} className="mt-5">
           <Row
             active={playlist === "Favourite Songs"}
             icon={
@@ -190,11 +192,16 @@ function Sidebar({
                 <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
               </svg>
             }
-            label="Favourite Songs"
+            label={t("nav.favorites")}
             badge={favoriteCount}
             onClick={() => onPlaylist("Favourite Songs")}
           />
-          {LIBRARY_VIEWS.map((item) => {
+          {[
+            { id: "recent" as const, label: t("nav.recent") },
+            { id: "artists" as const, label: t("nav.artists") },
+            { id: "albums" as const, label: t("nav.albums") },
+            { id: "songs" as const, label: t("nav.songs") },
+          ].map((item) => {
             const active = !playlist && view === item.id;
             return (
               <Row
@@ -215,7 +222,7 @@ function Sidebar({
         <div className="mt-5">
           <div className="mb-1.5 flex items-center justify-between px-2.5">
             <h2 className="t-caption-2 font-semibold tracking-[var(--tracking-caption)] text-label-3">
-              Playlists
+              {t("nav.playlists")}
             </h2>
             <button
               type="button"
@@ -248,7 +255,7 @@ function Sidebar({
                       setNewName("");
                     }
                   }}
-                  placeholder="Playlist name…"
+                  placeholder={t("nav.playlistName")}
                   style={{ outline: "none" }}
                   className="t-caption min-w-0 flex-1 bg-transparent py-0.5 text-label placeholder:text-label-3"
                 />
@@ -278,7 +285,7 @@ function Sidebar({
                     <line x1="12" y1="5" x2="12" y2="19" />
                     <line x1="5" y1="12" x2="19" y2="12" />
                   </svg>
-                  <span>New Playlist</span>
+                  <span>{t("nav.newPlaylist")}</span>
                 </button>
               </li>
             ) : (
@@ -295,18 +302,18 @@ function Sidebar({
           </ul>
         </div>
 
-        <Section title="Tools" className="mt-5">
+        <Section title={t("nav.tools")} className="mt-5">
           <Row
             active={!playlist && view === "download"}
             icon={<NavIcon id="add" active={!playlist && view === "download"} />}
-            label="Add Music"
+            label={t("nav.addMusic")}
             onClick={onOpenDownload}
             badge={downloadActive ? 1 : undefined}
           />
           <Row
             active={!playlist && view === "account"}
             icon={<NavIcon id="account" active={!playlist && view === "account"} />}
-            label="Account"
+            label={t("nav.account")}
             onClick={() => onView("account")}
           />
         </Section>

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { api } from '@/lib/client';
+import { useLanguage } from '@/lib/i18n';
 import { useToast } from './Toast';
 import type { DownloadTask } from './types';
 
@@ -29,6 +30,7 @@ const STATUS_STYLE: Record<string, { glyph: string; cls: string }> = {
 /** Download surface — §7.4 in-place loading, §4.5 status colour + glyph. */
 export default function DownloadPanel({ tasks, onRefresh }: DownloadPanelProps) {
   const toast = useToast();
+  const { t } = useLanguage();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [dupes, setDupes] = useState<{ query: string; matches: DuplicateMatch[] } | null>(null);
@@ -62,7 +64,7 @@ export default function DownloadPanel({ tasks, onRefresh }: DownloadPanelProps) 
     <section aria-label="Download" className="space-y-4">
       <div className="rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
         <label htmlFor="oto-query" className="t-headline mb-2 block">
-          Add music
+          {t("dl.title")}
         </label>
         <textarea
           id="oto-query"
@@ -75,18 +77,18 @@ export default function DownloadPanel({ tasks, onRefresh }: DownloadPanelProps) 
             }
           }}
           rows={2}
-          placeholder="YouTube link, Spotify link, or “Artist - Title”…"
+          placeholder={t("dl.batchPlaceholder")}
           className="t-body w-full resize-none rounded-[var(--r-md)] border border-[var(--sep)] bg-surface-2 px-3.5 py-3 outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
         />
         <div className="mt-3 flex items-center justify-between gap-2">
-          <p className="t-caption text-label-3">Enter to queue · duplicate check runs automatically</p>
+          <p className="t-caption text-label-3">{t("dl.batchHint")}</p>
           <button
             onClick={() => void submit()}
             disabled={busy || !query.trim()}
             aria-busy={busy}
             className="press t-body shrink-0 rounded-[var(--r-md)] bg-accent px-4 py-2 font-semibold text-on-accent disabled:opacity-35"
           >
-            {busy ? '⟳ Checking…' : 'Download'}
+            {busy ? '⟳ …' : t("dl.downloadBtn")}
           </button>
         </div>
       </div>
