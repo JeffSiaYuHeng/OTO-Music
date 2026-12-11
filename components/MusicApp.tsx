@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { api, setAccessKey, getAccessKey } from "@/lib/client";
 import { ToastProvider, useToast } from "./Toast";
 import { LanguageProvider, useLanguage } from "@/lib/i18n";
+import { loadLibrarySnapshot, saveLibrarySnapshot, useOffline } from "@/lib/offline";
 import Sidebar, { type LibraryView } from "./shell/Sidebar";
 import HomeView from "./shell/HomeView";
 import TrackList from "./shell/TrackList";
@@ -47,6 +48,8 @@ export default function MusicApp(props: MusicAppProps) {
 function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, initialKey, userName }: MusicAppProps) {
   const toast = useToast();
   const { t } = useLanguage();
+  const { isOnline, cachedIds, batchProgress } = useOffline();
+  const [offlineFilter, setOfflineFilter] = useState(false);
   const [hasKey, setHasKey] = useState(false);
   const [songs, setSongs] = useState<Song[]>(initialSongs);
   const [syncedAt, setSyncedAt] = useState(generatedAt);
@@ -74,6 +77,24 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const tasksInFlightRef = useRef(false);
   const restoredTrackRef = useRef(false);
 
+  // Mirror library & playlists into IndexedDB so cold-booting PWA in Airplane Mode has full catalog
+  useEffect(() => {
+    if (songs.length > 0) {
+      void saveLibrarySnapshot(songs, playlistMap, syncedAt);
+      return;
+    }
+    void loadLibrarySnapshot().then((snap) => {
+      if (snap && snap.songs.length > 0) {
+        setSongs((cur) => (cur.length > 0 ? cur : snap.songs));
+        setPlaylistMap((cur) => (Object.keys(cur).length > 0 ? cur : snap.playlists));
+        setSyncedAt((cur) => cur || snap.syncedAt);
+      }
+    });
+  }, [songs, playlistMap, syncedAt]);
+
+  useEffect(() => {
+    if (isOnline) setOfflineFilter(false);
+  }, [isOnline]);
   // Idle prefetch lazy chunks after first paint so view opens feel 0ms
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -90,7 +111,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     try {
       const params = new URLSearchParams(window.location.search);
       const v = params.get("view");
-      if (v === "songs" || v === "download" || v === "search" || v === "albums" || v === "artists") {
+      if (v === "songs" || v === "offline" || v === "download" || v === "search" || v === "albums" || v === "artists") {
         setView(v);
         params.delete("view");
         const qs = params.toString();
@@ -208,9 +229,13 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
    * order, so sorting by it only reverses the catalog.
    */
   const visibleSongs = useMemo(() => {
-    if (view !== "recent" || playlist) return libraryQueue;
-    return [...libraryQueue].sort((a, b) => b.addedAt - a.addedAt).slice(0, 200);
-  }, [libraryQueue, view, playlist]);
+    let base = libraryQueue;
+    if ((view === "offline" && !playlist) || offlineFilter) {
+      base = base.filter((s) => cachedIds.has(s.id));
+    }
+    if (view !== "recent" || playlist) return base;
+    return [...base].sort((a, b) => b.addedAt - a.addedAt).slice(0, 200);
+  }, [libraryQueue, view, playlist, offlineFilter, cachedIds]);
   const current = currentIndex >= 0 ? queue[currentIndex] : undefined;
   const isPlayingCurrent = Boolean(current) && playing;
   const upNext = currentIndex >= 0 ? queue.slice(currentIndex + 1, currentIndex + 31) : [];
@@ -334,9 +359,24 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       window.dispatchEvent(new CustomEvent("oto:toggle"));
       return;
     }
-    if (context && context.length > 0) {
-      const idx = context.findIndex((s) => s.id === song.id);
-      setCustomQueue(context);
+    if (!isOnline && !cachedIds.has(song.id)) {
+      toast(t("offline.toastUnavailable"), "warning");
+      return;
+    }
+    const rawContext = context && context.length > 0 ? context : undefined;
+    const playableContext =
+      !isOnline && rawContext
+        ? rawContext.filter((s) => cachedIds.has(s.id))
+        : rawContext;
+
+    if (playableContext && playableContext.length > 0) {
+      const idx = playableContext.findIndex((s) => s.id === song.id);
+      setCustomQueue(playableContext);
+      setCurrentIndex(idx >= 0 ? idx : 0);
+    } else if (!isOnline) {
+      const offlineList = libraryQueue.filter((s) => cachedIds.has(s.id));
+      const idx = offlineList.findIndex((s) => s.id === song.id);
+      setCustomQueue(offlineList);
       setCurrentIndex(idx >= 0 ? idx : 0);
     } else {
       setCustomQueue(null);
@@ -349,8 +389,12 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   }
 
   function shuffleList(list: Song[]) {
-    if (list.length === 0) return;
-    const copy = [...list];
+    const source = !isOnline ? list.filter((s) => cachedIds.has(s.id)) : list;
+    if (source.length === 0) {
+      if (!isOnline) toast(t("offline.toastUnavailable"), "warning");
+      return;
+    }
+    const copy = [...source];
     for (let i = copy.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [copy[i], copy[j]] = [copy[j], copy[i]];
@@ -363,11 +407,15 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   }
 
   function playAlbum(albumSongs: Song[]) {
-    if (albumSongs.length === 0) return;
-    setCustomQueue(albumSongs);
+    const source = !isOnline ? albumSongs.filter((s) => cachedIds.has(s.id)) : albumSongs;
+    if (source.length === 0) {
+      if (!isOnline) toast(t("offline.toastUnavailable"), "warning");
+      return;
+    }
+    setCustomQueue(source);
     setCurrentIndex(0);
     if (typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
-      window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: albumSongs[0].id }));
+      window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: source[0].id }));
     }
   }
 
@@ -403,8 +451,12 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   }, [libraryQueue, songs]);
 
   function shuffleAll() {
-    if (songs.length === 0) return;
-    const copy = [...songs];
+    const source = !isOnline ? songs.filter((s) => cachedIds.has(s.id)) : songs;
+    if (source.length === 0) {
+      if (!isOnline) toast(t("offline.toastUnavailable"), "warning");
+      return;
+    }
+    const copy = [...source];
     for (let i = copy.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [copy[i], copy[j]] = [copy[j], copy[i]];
@@ -668,6 +720,48 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-base text-label">
+
+      {!isOnline && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#1a1a1f] px-4 py-1.5 text-xs text-white/90"
+        >
+          <span className="flex min-w-0 items-center gap-2 truncate">
+            <span className="size-2 shrink-0 rounded-full bg-[var(--warning)]" />
+            <span className="truncate font-medium">
+              {t("offline.banner", { count: cachedIds.size })}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              if (view === "offline" && !playlist) {
+                setOfflineFilter(false);
+                setView("songs");
+              } else {
+                setPlaylist(null);
+                setOpenGroup(null);
+                setView("offline");
+              }
+            }}
+            className="press shrink-0 rounded-full bg-white/12 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-white/20"
+          >
+            {view === "offline" && !playlist ? t("offline.showAll") : t("offline.filterOnly")}
+          </button>
+        </div>
+      )}
+
+      {isOnline && batchProgress && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-center gap-2 border-b border-white/10 bg-[color-mix(in_srgb,var(--tint)_14%,transparent)] px-4 py-1 text-xs font-medium text-white"
+        >
+          <span className="size-2 animate-pulse rounded-full bg-[var(--tint)]" />
+          <span className="tabular">
+            {t("offline.cachingProgress", { done: batchProgress.done, total: batchProgress.total })}
+          </span>
+        </div>
+      )}
 
       {missingBinaries.length > 0 && (
         <p

@@ -29,6 +29,13 @@
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     },
     {
+      "name": "Offline Music",
+      "short_name": "Offline",
+      "description": "Play tracks cached on this device",
+      "url": "/?view=offline",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
       "name": "Add Music",
       "short_name": "Add",
       "description": "Download or upload new tracks",

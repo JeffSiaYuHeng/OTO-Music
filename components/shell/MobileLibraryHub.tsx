@@ -4,6 +4,7 @@ import { memo, useMemo, useState } from "react";
 import { thumbUrl } from "@/lib/client";
 import { useLanguage } from "@/lib/i18n";
 import { usePwaInstall } from "@/lib/pwa-install";
+import { useOffline } from "@/lib/offline";
 import type { Song } from "../types";
 import type { LibraryView } from "./Sidebar";
 
@@ -32,6 +33,7 @@ function MobileLibraryHub({
 }: MobileLibraryHubProps) {
   const { t } = useLanguage();
   const { isStandalone, installed, triggerInstall } = usePwaInstall();
+  const { cachedIds } = useOffline();
   const showInstallBtn = !isStandalone && !installed;
   const [showPlaylists, setShowPlaylists] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -136,6 +138,23 @@ function MobileLibraryHub({
             </svg>
             <span className="flex-1 text-[16px] font-medium text-label">{t("nav.favorites")}</span>
             <span className="text-xs text-label-3">{favoriteCount}</span>
+            <svg className="size-4 text-label-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectView("offline")}
+            className="press flex w-full items-center gap-3.5 py-3 text-left"
+          >
+            <svg className="size-5 text-[var(--success)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7.5v7" />
+              <polyline points="9 12 12 15 15 12" />
+            </svg>
+            <span className="flex-1 text-[16px] font-medium text-label">{t("offline.navLabel")}</span>
+            <span className="text-xs text-label-3">{cachedIds.size}</span>
             <svg className="size-4 text-label-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <polyline points="9 18 15 12 9 6" />
             </svg>

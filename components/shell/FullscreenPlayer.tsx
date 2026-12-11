@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
 import { api, fmtTime, getAccessKey } from "@/lib/client";
 import { useLanguage } from "@/lib/i18n";
+import { useOffline } from "@/lib/offline";
 import { usePlaybackClock } from "@/lib/playback-clock";
 import type { DeviceInfo } from "@/lib/use-active-device";
 import DevicePicker from "./DevicePicker";
@@ -87,6 +88,7 @@ export default function FullscreenPlayer({
   onToggleStar,
 }: FullscreenPlayerProps) {
   const { t } = useLanguage();
+  const { pinnedIds, cachedIds, downloadingIds, togglePinSong } = useOffline();
   const clock = usePlaybackClock();
   const progress = progressProp ?? clock.progress;
   const duration = durationProp ?? (clock.duration || song.duration || 0);
@@ -1173,6 +1175,34 @@ export default function FullscreenPlayer({
                   <line x1="3" y1="18" x2="5" y2="18" />
                 </svg>
                 <span>{t("track.addToPlaylist")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await togglePinSong(song);
+                  if (res === "pinned") notify(t("offline.toastPinned", { title: song.title }));
+                  else if (res === "removed") notify(t("offline.toastRemoved", { title: song.title }));
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/10"
+              >
+                <span className="flex items-center gap-3">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7.5v7" />
+                    <polyline points="9 12 12 15 15 12" />
+                  </svg>
+                  <span>
+                    {downloadingIds.has(song.id)
+                      ? t("offline.downloading")
+                      : pinnedIds.has(song.id)
+                        ? t("offline.unpinSong")
+                        : t("offline.pinSong")}
+                  </span>
+                </span>
+                {cachedIds.has(song.id) && (
+                  <span className="text-xs font-semibold text-[var(--success)]">✓</span>
+                )}
               </button>
               <button
                 type="button"

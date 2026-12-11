@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { setAccessKey } from '@/lib/client';
+import { fmtBytes, setAccessKey } from '@/lib/client';
 import { useLanguage } from '@/lib/i18n';
 import { usePwaInstall } from '@/lib/pwa-install';
+import { useOffline } from '@/lib/offline';
 
 interface Profile {
   id: string;
@@ -78,6 +79,14 @@ function inviteUrlFor(token: string): string {
 export default function ProfileView({ onBack }: { onBack?: () => void }) {
   const { t, lang, setLang } = useLanguage();
   const { isStandalone, installed, triggerInstall } = usePwaInstall();
+  const {
+    stats: offlineStats,
+    autoCacheEnabled,
+    setAutoCacheEnabled,
+    clearAutoCache,
+    clearAllOffline,
+    wipeOnSignOut,
+  } = useOffline();
   const [me, setMe] = useState<Profile | null>(null);
   const [user, setUser] = useState<AccountUser | null>(null);
   const [authRequired, setAuthRequired] = useState(true);
@@ -381,7 +390,8 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
   }
 
   async function signOut() {
-    await fetch('/api/profile', { method: 'DELETE', credentials: 'same-origin' });
+    await fetch('/api/profile', { method: 'DELETE', credentials: 'same-origin' }).catch(() => {});
+    await wipeOnSignOut();
     setAccessKey('');
     window.location.reload();
   }
@@ -474,6 +484,80 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
               </button>
             )}
           </div>
+        </div>
+
+        {/* Offline Listening & Local Storage Management Card */}
+        <div className="mb-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="t-title-3 font-semibold">{t("offline.cardTitle")}</h2>
+              <p className="t-caption mt-0.5 text-label-3">{t("offline.cardDesc")}</p>
+            </div>
+            <span className="tabular shrink-0 rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-label">
+              {offlineStats.totalBytes > 0 ? fmtBytes(offlineStats.totalBytes) : "0 MB"}
+            </span>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-label-2">
+            <span className="rounded-lg border border-[var(--sep)] bg-surface-2 px-2.5 py-1">
+              ✓ {t("offline.statPinned", { count: offlineStats.pinnedCount })} ({offlineStats.pinnedBytes > 0 ? fmtBytes(offlineStats.pinnedBytes) : "0 B"})
+            </span>
+            <span className="rounded-lg border border-[var(--sep)] bg-surface-2 px-2.5 py-1">
+              ⚡ {t("offline.statAuto", { count: offlineStats.autoCount })} ({offlineStats.autoBytes > 0 ? fmtBytes(offlineStats.autoBytes) : "0 B"})
+            </span>
+          </div>
+
+          {/* Spotify-style Auto Listen Cache Switch */}
+          <div className="mt-3.5 flex items-center justify-between gap-3 rounded-xl border border-[var(--sep)] bg-surface-2 px-3.5 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="t-subheadline font-semibold text-label">{t("offline.autoTitle")}</p>
+              <p className="t-caption-2 mt-0.5 text-label-3">{t("offline.autoDesc")}</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoCacheEnabled}
+              onClick={() => setAutoCacheEnabled(!autoCacheEnabled)}
+              className={`press relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                autoCacheEnabled ? "bg-[var(--tint)]" : "bg-white/18"
+              }`}
+            >
+              <span
+                className={`inline-block size-5 transform rounded-full bg-white shadow transition-transform ${
+                  autoCacheEnabled ? "translate-x-5.5" : "translate-x-0.5"
+                }`}
+              />
+            </button>
+          </div>
+
+          {(offlineStats.autoCount > 0 || offlineStats.totalBytes > 0) && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {offlineStats.autoCount > 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await clearAutoCache();
+                    setMessage(t("offline.clearedToast"));
+                  }}
+                  className="press t-caption rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-3 py-1.5 font-medium text-label-2 hover:text-label"
+                >
+                  {t("offline.clearAuto")}
+                </button>
+              )}
+              {offlineStats.totalBytes > 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await clearAllOffline();
+                    setMessage(t("offline.clearedToast"));
+                  }}
+                  className="press t-caption rounded-[var(--r-sm)] border border-[color-mix(in_srgb,var(--danger)_40%,transparent)] px-3 py-1.5 font-medium text-[var(--danger)] hover:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)]"
+                >
+                  {t("offline.clearAll")}
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Preferences / Language Section */}

@@ -4,6 +4,8 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
 import { fmtTime, thumbUrl } from "@/lib/client";
 import { useLanguage } from "@/lib/i18n";
+import { useOffline } from "@/lib/offline";
+import { useToast } from "../Toast";
 import type { LibraryView } from "./Sidebar";
 
 type SortKey = "default" | "title" | "artist" | "album" | "year" | "duration";
@@ -90,6 +92,17 @@ function TrackList({
   onToggleFavorite,
 }: TrackListProps) {
   const { t } = useLanguage();
+  const toast = useToast();
+  const {
+    isOnline,
+    pinnedIds,
+    cachedIds,
+    downloadingIds,
+    batchProgress,
+    togglePinSong,
+    pinSongs,
+    removeSongs,
+  } = useOffline();
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [sort, setSort] = useState<SortKey>("default");
@@ -233,6 +246,7 @@ function TrackList({
           home: t("nav.home"),
           search: t("nav.search"),
           library: t("nav.library"),
+          offline: t("offline.navLabel"),
           download: t("nav.addMusic"),
           recent: t("nav.recent"),
           artists: t("nav.artists"),
@@ -254,6 +268,22 @@ function TrackList({
   const handleBack = () => {
     if (onBack) onBack();
     else onClearPlaylist();
+  };
+
+  const allVisiblePinned =
+    visible.length > 0 && visible.every((s) => pinnedIds.has(s.id));
+
+  const handleBatchOffline = async () => {
+    if (visible.length === 0 || batchProgress) return;
+    if (allVisiblePinned) {
+      await removeSongs(visible);
+      toast(t("offline.toastBatchRemoved"), "info");
+      return;
+    }
+    const count = await pinSongs(visible);
+    if (count > 0) {
+      toast(t("offline.toastBatchDone", { count }), "success");
+    }
   };
 
   const handlePlayAll = () => {
@@ -529,6 +559,36 @@ function TrackList({
                 <span>{t("track.playAll")}</span>
               </button>
 
+              <button
+                type="button"
+                onClick={() => void handleBatchOffline()}
+                disabled={visible.length === 0 || Boolean(batchProgress)}
+                aria-label={allVisiblePinned ? t("offline.allPinned") : t("offline.pinAll")}
+                title={allVisiblePinned ? t("offline.allPinned") : t("offline.pinAll")}
+                className={`press grid size-[48px] shrink-0 place-items-center rounded-full transition-colors disabled:opacity-35 ${
+                  allVisiblePinned
+                    ? "bg-[color-mix(in_srgb,var(--success)_24%,transparent)] text-[var(--success)] hover:bg-[color-mix(in_srgb,var(--success)_32%,transparent)]"
+                    : "bg-white/[0.12] text-white hover:bg-white/[0.18]"
+                }`}
+              >
+                {batchProgress ? (
+                  <span className="tabular text-[11px] font-bold text-[var(--tint-text)]">
+                    {batchProgress.done}/{batchProgress.total}
+                  </span>
+                ) : allVisiblePinned ? (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <polyline points="8.5 12.5 11 15 15.5 9.5" />
+                  </svg>
+                ) : (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7.5v7" />
+                    <polyline points="9 12 12 15 15 12" />
+                  </svg>
+                )}
+              </button>
+
               <div className="relative">
                 <button
                   type="button"
@@ -659,9 +719,12 @@ function TrackList({
                   {slice.map((song) => {
                     const active = song.id === currentId;
                     const isStarred = isFavourites || Boolean(favoriteIds?.has(song.id));
+                    const isCached = cachedIds.has(song.id);
+                    const isCaching = downloadingIds.has(song.id);
+                    const unavailableOffline = !isOnline && !isCached;
 
                     return (
-                      <li key={song.id} className="group relative h-[62px]">
+                      <li key={song.id} className={`group relative h-[62px] ${unavailableOffline ? "opacity-40" : ""}`}>
                         <div
                           className={`flex h-full items-center pr-3 transition-colors duration-[var(--dur-fast)] md:pr-5 ${
                             active
@@ -730,7 +793,22 @@ function TrackList({
                             </div>
                           </button>
 
-                          {/* Desktop-only album & duration columns */}
+                          {/* Offline status indicator + Desktop-only album & duration columns */}
+                          {isCaching ? (
+                            <span
+                              title={t("offline.downloading")}
+                              className="mr-1.5 inline-flex size-4 shrink-0 animate-pulse items-center justify-center rounded-full bg-[var(--tint)]/20 text-[10px] font-bold text-[var(--tint-text)]"
+                            >
+                              ↓
+                            </span>
+                          ) : isCached ? (
+                            <span
+                              title={t("offline.navLabel")}
+                              className="mr-1.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--success)_20%,transparent)] text-[10px] font-bold text-[var(--success)]"
+                            >
+                              ✓
+                            </span>
+                          ) : null}
                           <span className="hidden w-48 shrink-0 truncate pr-4 text-[13px] text-white/45 lg:block">
                             {song.album !== "Unknown Album" ? song.album : ""}
                           </span>
@@ -870,6 +948,23 @@ function TrackList({
                     }}
                   />
                 )}
+                <SheetItem
+                  label={
+                    downloadingIds.has(menuSong.id)
+                      ? t("offline.downloading")
+                      : pinnedIds.has(menuSong.id)
+                        ? t("offline.unpinSong")
+                        : t("offline.pinSong")
+                  }
+                  accent={pinnedIds.has(menuSong.id) ? "text-[var(--success)]" : undefined}
+                  onClick={async () => {
+                    const target = menuSong;
+                    setMenuSong(null);
+                    const res = await togglePinSong(target);
+                    if (res === "pinned") toast(t("offline.toastPinned", { title: target.title }), "success");
+                    else if (res === "removed") toast(t("offline.toastRemoved", { title: target.title }), "info");
+                  }}
+                />
                 {onPlayNext && (
                   <SheetItem
                     label={t("track.playNext")}

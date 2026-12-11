@@ -6,6 +6,7 @@ import { fmtTime, getAccessKey, thumbUrl } from "@/lib/client";
 import { useLanguage } from "@/lib/i18n";
 import { setPlaybackClock } from "@/lib/playback-clock";
 import { previewController } from "@/lib/preview-player";
+import { offlineManager } from "@/lib/offline";
 import type { DeviceInfo } from "@/lib/use-active-device";
 import DevicePicker from "./DevicePicker";
 import {
@@ -152,6 +153,7 @@ export default function PlayBar({
   const lastSeqRef = useRef<number | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
   const pendingPlayRef = useRef<boolean | null>(null);
+  const autoCachedIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -209,7 +211,7 @@ export default function PlayBar({
     };
 
     const connect = () => {
-      if (closed) return;
+      if (closed || !navigator.onLine) return;
       const qs = lastSeqRef.current !== null ? `?since=${lastSeqRef.current}` : "";
       source = new EventSource(`/api/player/events${qs}`);
 
@@ -332,7 +334,7 @@ export default function PlayBar({
 
       source.onerror = () => {
         source?.close();
-        if (!closed && !retryTimer) {
+        if (!closed && !retryTimer && navigator.onLine) {
           retryTimer = setTimeout(() => {
             retryTimer = null;
             connect();
@@ -341,9 +343,15 @@ export default function PlayBar({
       };
     };
 
+    const onOnline = () => {
+      source?.close();
+      connect();
+    };
+    window.addEventListener('online', onOnline);
     connect();
     return () => {
       closed = true;
+      window.removeEventListener('online', onOnline);
       if (retryTimer) clearTimeout(retryTimer);
       source?.close();
     };
@@ -355,8 +363,16 @@ export default function PlayBar({
    * rough position, and this runs while audio plays.
    */
   const lastReport = useRef({ at: 0, position: -1, playing: false, id: "", volume: -1 });
+  // Spotify-style Smart Cache: once user listens to a track for >12s online, cache it locally
   useEffect(() => {
-    if (!song || !isPlayer) return;
+    if (!song || !playing || progress < 12) return;
+    if (autoCachedIdRef.current === song.id) return;
+    autoCachedIdRef.current = song.id;
+    void offlineManager.autoCacheOnListen(song);
+  }, [song, playing, progress]);
+
+  useEffect(() => {
+    if (!song || !isPlayer || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
     const now = Date.now();
     const stateChanged =
       lastReport.current.playing !== playing ||

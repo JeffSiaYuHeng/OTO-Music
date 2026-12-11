@@ -49,6 +49,13 @@ export default function ProfileGate({
     if (initialSignedIn && !initialInvite && !initialKey) {
       return { authRequired, signedIn: true, profile: null, user: null };
     }
+    if (typeof window !== 'undefined' && !initialInvite && !initialKey) {
+      try {
+        if (!navigator.onLine && window.localStorage.getItem('oto.cachedAuthOk') === '1') {
+          return { authRequired, signedIn: true, profile: null, user: null };
+        }
+      } catch {}
+    }
     return null;
   });
   const [inviteToken, setInviteToken] = useState(initialInvite ?? '');
@@ -70,14 +77,39 @@ export default function ProfileGate({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (!initialSignedIn) return;
+    try {
+      window.localStorage.setItem('oto.cachedAuthOk', '1');
+    } catch {}
+  }, [initialSignedIn]);
+
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/profile', { cache: 'no-store', credentials: 'same-origin' });
       const payload = await res.json();
-      if (payload?.data) setState(payload.data as ProfileState);
-      else setState({ authRequired: true, signedIn: false, profile: null, user: null });
+      if (payload?.data) {
+        const nextState = payload.data as ProfileState;
+        try {
+          if (nextState.signedIn) window.localStorage.setItem('oto.cachedAuthOk', '1');
+          else window.localStorage.removeItem('oto.cachedAuthOk');
+        } catch {}
+        setState(nextState);
+      } else {
+        setState({ authRequired: true, signedIn: false, profile: null, user: null });
+      }
     } catch {
-      setState({ authRequired: true, signedIn: false, profile: null, user: null });
+      // Network error / Airplane Mode: preserve previously authenticated session
+      // so offline PWA playback is never blocked by a login screen.
+      let cachedOk = false;
+      try {
+        cachedOk = window.localStorage.getItem('oto.cachedAuthOk') === '1';
+      } catch {}
+      setState((prev) =>
+        prev?.signedIn || cachedOk
+          ? { authRequired: true, signedIn: true, profile: prev?.profile ?? null, user: prev?.user ?? null }
+          : { authRequired: true, signedIn: false, profile: null, user: null },
+      );
     }
   }, []);
 

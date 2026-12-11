@@ -3,12 +3,14 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { useLanguage } from "@/lib/i18n";
 import { usePwaInstall } from "@/lib/pwa-install";
+import { useOffline } from "@/lib/offline";
 import type { Song } from "../types";
 
 export type LibraryView =
   | "home"
   | "search"
   | "library"
+  | "offline"
   | "songs"
   | "albums"
   | "artists"
@@ -62,6 +64,15 @@ function NavIcon({ id, active }: { id: LibraryView | "playlist" | "add" | "insta
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="12" cy="12" r="3" />
         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </svg>
+    );
+  }
+  if (id === "offline") {
+    return (
+      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7.5v7" />
+        <polyline points="9 12 12 15 15 12" />
       </svg>
     );
   }
@@ -134,6 +145,7 @@ function Sidebar({
 }: SidebarProps) {
   const { t } = useLanguage();
   const { isStandalone, installed, triggerInstall } = usePwaInstall();
+  const { cachedIds } = useOffline();
   const showInstallBtn = !isStandalone && !installed;
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
@@ -266,6 +278,17 @@ function Sidebar({
             label={t("nav.favorites")}
             badge={favoriteCount}
             onClick={() => onPlaylist("Favourite Songs")}
+          />
+          <Row
+            collapsed={collapsed}
+            active={!playlist && view === "offline"}
+            icon={<NavIcon id="offline" active={!playlist && view === "offline"} />}
+            label={t("offline.navLabel")}
+            badge={cachedIds.size}
+            onClick={() => {
+              onPlaylist(null);
+              onView("offline");
+            }}
           />
           {[
             { id: "recent" as const, label: t("nav.recent") },
