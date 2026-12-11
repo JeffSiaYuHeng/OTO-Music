@@ -36,6 +36,8 @@ interface TrackListProps {
   onDeletePlaylist?: () => void;
   onPlayNext?: (song: Song) => void;
   onAddToQueue?: (song: Song) => void;
+  onGoToArtist?: (song: Song) => void;
+  onGoToAlbum?: (song: Song) => void;
   favoriteIds?: Set<string>;
   onToggleFavorite?: (song: Song) => void;
 }
@@ -89,6 +91,8 @@ function TrackList({
   onDeletePlaylist,
   onPlayNext,
   onAddToQueue,
+  onGoToArtist,
+  onGoToAlbum,
   favoriteIds,
   onToggleFavorite,
 }: TrackListProps) {
@@ -994,6 +998,32 @@ function TrackList({
                     }}
                   />
                 )}
+                {onGoToArtist && menuSong.artist && (
+                  <SheetItem
+                    label={t("track.goToArtist")}
+                    detail={menuSong.artist}
+                    onClick={() => {
+                      const target = menuSong;
+                      setMenuSong(null);
+                      onGoToArtist(target);
+                    }}
+                  />
+                )}
+                {onGoToAlbum && (
+                  <SheetItem
+                    label={t("track.goToAlbum")}
+                    detail={
+                      menuSong.album && menuSong.album !== "Unknown Album"
+                        ? menuSong.album
+                        : menuSong.artist
+                    }
+                    onClick={() => {
+                      const target = menuSong;
+                      setMenuSong(null);
+                      onGoToAlbum(target);
+                    }}
+                  />
+                )}
                 {onAddToPlaylist && playlistNames.filter((pl) => pl !== playlist).length > 0 && (
                   <SheetItem
                     label={t("track.addToPlaylist")}
@@ -1045,11 +1075,13 @@ function TrackList({
 
 function SheetItem({
   label,
+  detail,
   onClick,
   danger = false,
   accent,
 }: {
   label: string;
+  detail?: string;
   onClick: () => void;
   danger?: boolean;
   accent?: string;
@@ -1058,11 +1090,16 @@ function SheetItem({
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center justify-between px-4 py-3.5 text-left text-[15px] transition-colors hover:bg-white/[0.06] active:bg-white/[0.08] ${
+      className={`flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left text-[15px] transition-colors hover:bg-white/[0.06] active:bg-white/[0.08] ${
         danger ? "text-[var(--danger)]" : accent ?? "text-white"
       }`}
     >
       <span className="truncate">{label}</span>
+      {detail && (
+        <span className="max-w-[50%] shrink-0 truncate text-[13px] text-white/45">
+          {detail} ›
+        </span>
+      )}
     </button>
   );
 }

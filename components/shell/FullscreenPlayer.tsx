@@ -51,6 +51,8 @@ interface FullscreenPlayerProps {
   onSelectUpNext: (offset: number) => void;
   onMoveQueueItem?: (offset: number, direction: -1 | 1) => void;
   onRemoveFromQueue?: (offset: number) => void;
+  onGoToArtist?: (song: Song) => void;
+  onGoToAlbum?: (song: Song) => void;
   starred?: boolean;
   onToggleStar?: () => void;
 }
@@ -84,6 +86,8 @@ export default function FullscreenPlayer({
   onSelectUpNext,
   onMoveQueueItem,
   onRemoveFromQueue,
+  onGoToArtist,
+  onGoToAlbum,
   starred: starredProp,
   onToggleStar,
 }: FullscreenPlayerProps) {
@@ -671,7 +675,17 @@ export default function FullscreenPlayer({
             <div className="mt-7 flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <h2 className="truncate text-[20px] font-bold tracking-tight text-white">{song.title}</h2>
-                <p className="mt-0.5 truncate text-[16px] text-white/70">{song.artist}</p>
+                {onGoToArtist && song.artist ? (
+                  <button
+                    type="button"
+                    onClick={() => onGoToArtist(song)}
+                    className="mt-0.5 block max-w-full truncate text-left text-[16px] text-white/70 transition-colors hover:text-white active:text-white"
+                  >
+                    {song.artist}
+                  </button>
+                ) : (
+                  <p className="mt-0.5 truncate text-[16px] text-white/70">{song.artist}</p>
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <button
@@ -1277,6 +1291,48 @@ export default function FullscreenPlayer({
                 </svg>
                 <span>{t("player.upNext")}</span>
               </button>
+              {onGoToArtist && song.artist && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onGoToArtist(song);
+                  }}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/10"
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                      <circle cx="12" cy="8" r="4" />
+                      <path d="M5 20a7 7 0 0 1 14 0" />
+                    </svg>
+                    <span className="truncate">{t("track.goToArtist")}</span>
+                  </span>
+                  <span className="max-w-[44%] shrink-0 truncate text-xs text-white/50">
+                    {song.artist} ›
+                  </span>
+                </button>
+              )}
+              {onGoToAlbum && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onGoToAlbum(song);
+                  }}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/10"
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                      <rect x="3.5" y="3.5" width="17" height="17" rx="3" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                    <span className="truncate">{t("track.goToAlbum")}</span>
+                  </span>
+                  <span className="max-w-[44%] shrink-0 truncate text-xs text-white/50">
+                    {song.album && song.album !== "Unknown Album" ? song.album : song.artist} ›
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1290,7 +1346,7 @@ export default function FullscreenPlayer({
                   <line x1="12" y1="10" x2="12" y2="16" />
                   <circle cx="12" cy="7.2" r="0.8" fill="currentColor" />
                 </svg>
-                <span>View Credits</span>
+                <span>{t("track.viewCredits")}</span>
               </button>
               <button
                 type="button"
@@ -1336,7 +1392,7 @@ export default function FullscreenPlayer({
             style={{ animation: "oto-menu-in 260ms cubic-bezier(0.32, 0.72, 0, 1) both" }}
           >
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-[17px] font-bold">Song Credits</h3>
+              <h3 className="text-[17px] font-bold">{t("track.viewCredits")}</h3>
               <button
                 type="button"
                 onClick={() => setShowCredits(false)}
@@ -1347,16 +1403,48 @@ export default function FullscreenPlayer({
             </div>
             <dl className="space-y-2.5 text-[13px]">
               <div className="flex justify-between gap-4">
-                <dt className="text-white/55">Title</dt>
+                <dt className="text-white/55">{t("track.sortTitle")}</dt>
                 <dd className="truncate font-medium text-right">{song.title}</dd>
               </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-white/55">Artist</dt>
-                <dd className="truncate font-medium text-right">{song.artist}</dd>
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-white/55">{t("track.sortArtist")}</dt>
+                <dd className="min-w-0 truncate text-right font-medium">
+                  {onGoToArtist && song.artist ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCredits(false);
+                        onGoToArtist(song);
+                      }}
+                      className="inline-flex max-w-full items-center gap-1 truncate text-[var(--tint-text)] hover:underline"
+                    >
+                      <span className="truncate">{song.artist}</span>
+                      <span aria-hidden>›</span>
+                    </button>
+                  ) : (
+                    song.artist
+                  )}
+                </dd>
               </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-white/55">Album</dt>
-                <dd className="truncate font-medium text-right">{song.album || "Unknown Album"}</dd>
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-white/55">{t("track.sortAlbum")}</dt>
+                <dd className="min-w-0 truncate text-right font-medium">
+                  {onGoToAlbum ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCredits(false);
+                        onGoToAlbum(song);
+                      }}
+                      className="inline-flex max-w-full items-center gap-1 truncate text-[var(--tint-text)] hover:underline"
+                    >
+                      <span className="truncate">{song.album || "Unknown Album"}</span>
+                      <span aria-hidden>›</span>
+                    </button>
+                  ) : (
+                    song.album || "Unknown Album"
+                  )}
+                </dd>
               </div>
               {song.year ? (
                 <div className="flex justify-between gap-4">
@@ -1510,9 +1598,34 @@ export default function FullscreenPlayer({
           <div className="mt-6 flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
               <h2 className="truncate text-[20px] font-bold tracking-tight text-white">{song.title}</h2>
-              <p className="mt-0.5 truncate text-[15px] text-white/70">
-                {song.artist}
-                {song.album && song.album !== "Unknown Album" ? ` — ${song.album}` : ""}
+              <p className="mt-0.5 flex items-center gap-1 truncate text-[15px] text-white/70">
+                {onGoToArtist && song.artist ? (
+                  <button
+                    type="button"
+                    onClick={() => onGoToArtist(song)}
+                    className="truncate transition-colors hover:text-white hover:underline"
+                  >
+                    {song.artist}
+                  </button>
+                ) : (
+                  <span className="truncate">{song.artist}</span>
+                )}
+                {song.album && song.album !== "Unknown Album" ? (
+                  <>
+                    <span className="shrink-0 text-white/45">—</span>
+                    {onGoToAlbum ? (
+                      <button
+                        type="button"
+                        onClick={() => onGoToAlbum(song)}
+                        className="truncate transition-colors hover:text-white hover:underline"
+                      >
+                        {song.album}
+                      </button>
+                    ) : (
+                      <span className="truncate">{song.album}</span>
+                    )}
+                  </>
+                ) : null}
               </p>
             </div>
             <button

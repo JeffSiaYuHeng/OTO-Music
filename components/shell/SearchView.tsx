@@ -81,6 +81,8 @@ interface SearchViewProps {
   onOpenGroup: (group: Group) => void;
   onPlayNext: (song: Song) => void;
   onAddToQueue: (song: Song) => void;
+  onGoToArtist?: (song: Song) => void;
+  onGoToAlbum?: (song: Song) => void;
   onToggleFavorite: (song: Song) => void;
   onAddToPlaylist: (playlist: string, song: Song) => void;
   onEdit: (song: Song) => void;
@@ -144,6 +146,8 @@ function SearchView({
   onOpenGroup,
   onPlayNext,
   onAddToQueue,
+  onGoToArtist,
+  onGoToAlbum,
   onToggleFavorite,
   onAddToPlaylist,
   onEdit,
@@ -967,6 +971,32 @@ function SearchView({
                     setMenuSong(null);
                   }}
                 />
+                {onGoToArtist && menuSong.artist && (
+                  <SheetAction
+                    label={t("track.goToArtist")}
+                    detail={menuSong.artist}
+                    onClick={() => {
+                      const target = menuSong;
+                      setMenuSong(null);
+                      onGoToArtist(target);
+                    }}
+                  />
+                )}
+                {onGoToAlbum && (
+                  <SheetAction
+                    label={t("track.goToAlbum")}
+                    detail={
+                      menuSong.album && menuSong.album !== "Unknown Album"
+                        ? menuSong.album
+                        : menuSong.artist
+                    }
+                    onClick={() => {
+                      const target = menuSong;
+                      setMenuSong(null);
+                      onGoToAlbum(target);
+                    }}
+                  />
+                )}
                 <SheetAction
                   label={t("track.addToPlaylist")}
                   onClick={() => setShowPlaylistPicker(true)}
@@ -1265,11 +1295,13 @@ function FallbackCover({ round = false }: { round?: boolean }) {
 
 function SheetAction({
   label,
+  detail,
   onClick,
   danger = false,
   accent,
 }: {
   label: string;
+  detail?: string;
   onClick: () => void;
   danger?: boolean;
   accent?: string;
@@ -1278,11 +1310,16 @@ function SheetAction({
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center justify-between px-4 py-3.5 text-left text-[15px] transition-colors hover:bg-white/[0.06] active:bg-white/[0.08] ${
+      className={`flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left text-[15px] transition-colors hover:bg-white/[0.06] active:bg-white/[0.08] ${
         danger ? "text-[var(--danger)]" : accent ?? "text-white"
       }`}
     >
-      <span>{label}</span>
+      <span className="truncate">{label}</span>
+      {detail && (
+        <span className="max-w-[50%] shrink-0 truncate text-[13px] text-white/45">
+          {detail} ›
+        </span>
+      )}
     </button>
   );
 }

@@ -11,7 +11,7 @@ import HomeView from "./shell/HomeView";
 import TrackList from "./shell/TrackList";
 import GroupGrid from "./shell/GroupGrid";
 import SearchView, { type SearchScope } from "./shell/SearchView";
-import type { Group } from "@/src/library/collections";
+import { groupByAlbum, groupByArtist, type Group } from "@/src/library/collections";
 import PlayBar, { type RepeatMode, type RightPanelMode, type SleepTimerState } from "./shell/PlayBar";
 import { useActiveDevice } from "@/lib/use-active-device";
 import MobileLibraryHub from "./shell/MobileLibraryHub";
@@ -417,6 +417,33 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
         window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: chosen.id }));
       }
     }
+  }, []);
+
+  const handleGoToArtist = useCallback((song: Song) => {
+    const groups = groupByArtist(liveRef.current.songs);
+    const key = song.artist || "Unknown Artist";
+    const found =
+      groups.find((g) => g.key === key) ??
+      groups.find((g) => g.songs.some((s) => s.id === song.id));
+    if (!found) return;
+    setFullscreen(false);
+    setPlaylist(null);
+    setView("artists");
+    setOpenGroup(found);
+  }, []);
+
+  const handleGoToAlbum = useCallback((song: Song) => {
+    const groups = groupByAlbum(liveRef.current.songs);
+    const isUnknown = !song.album || song.album === "Unknown Album";
+    const key = isUnknown ? `unknown::${song.artist}` : song.album;
+    const found =
+      groups.find((g) => g.key === key) ??
+      groups.find((g) => g.songs.some((s) => s.id === song.id));
+    if (!found) return;
+    setFullscreen(false);
+    setPlaylist(null);
+    setView("albums");
+    setOpenGroup(found);
   }, []);
 
   const handleMoveQueueItem = useCallback((offset: number, direction: -1 | 1) => {
@@ -968,6 +995,8 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onOpenGroup={setOpenGroup}
               onPlayNext={handlePlayNext}
               onAddToQueue={handleAddToQueue}
+              onGoToArtist={handleGoToArtist}
+              onGoToAlbum={handleGoToAlbum}
               onToggleFavorite={(s) => void handleToggleFavorite(s)}
               onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
               onEdit={setEditing}
@@ -993,6 +1022,8 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onAddToPlaylist={(pl, s) => void handleAddToPlaylist(pl, s)}
               onPlayNext={handlePlayNext}
               onAddToQueue={handleAddToQueue}
+              onGoToArtist={handleGoToArtist}
+              onGoToAlbum={handleGoToAlbum}
               favoriteIds={favoriteIds}
               onToggleFavorite={(s) => void handleToggleFavorite(s)}
               onClearPlaylist={() => setOpenGroup(null)}
@@ -1028,6 +1059,8 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
               onDeletePlaylist={playlist && playlist !== FAV_PLAYLIST ? () => setDeletingPlaylist(playlist) : undefined}
               onPlayNext={handlePlayNext}
               onAddToQueue={handleAddToQueue}
+              onGoToArtist={handleGoToArtist}
+              onGoToAlbum={handleGoToAlbum}
               favoriteIds={favoriteIds}
               onToggleFavorite={(s) => void handleToggleFavorite(s)}
               onClearPlaylist={() => {
@@ -1130,6 +1163,8 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           onSelectUpNext={handleSelectUpNext}
           onMoveQueueItem={handleMoveQueueItem}
           onRemoveFromQueue={handleRemoveFromQueue}
+          onGoToArtist={handleGoToArtist}
+          onGoToAlbum={handleGoToAlbum}
         />
       )}
 
