@@ -7,6 +7,7 @@ import { useLanguage } from "@/lib/i18n";
 import { useOffline } from "@/lib/offline";
 import { useToast } from "../Toast";
 import type { LibraryView } from "./Sidebar";
+import SwipePlayNextRow from "./SwipePlayNextRow";
 
 type SortKey = "default" | "title" | "artist" | "album" | "year" | "duration";
 
@@ -729,9 +730,13 @@ function TrackList({
                       <li
                         key={song.id}
                         style={{ contain: "layout style paint" }}
-                        className={`group relative h-[62px] ${unavailableOffline ? "opacity-40" : ""}`}
+                        className={`group relative h-[62px] overflow-hidden ${unavailableOffline ? "opacity-40" : ""}`}
                       >
-                        <div
+                        <SwipePlayNextRow
+                          onSwipePlayNext={
+                            onPlayNext && !unavailableOffline ? () => onPlayNext(song) : undefined
+                          }
+                          label={t("track.playNext")}
                           className={`flex h-full items-center pr-3 transition-colors duration-[var(--dur-fast)] md:pr-5 ${
                             active
                               ? "bg-white/[0.08]"
@@ -839,12 +844,12 @@ function TrackList({
                               <circle cx="19" cy="12" r="1.75" />
                             </svg>
                           </button>
-                        </div>
+                        </SwipePlayNextRow>
 
                         {/* Hairline divider aligned cleanly to text left edge (Apple Music style) */}
                         <div
                           aria-hidden
-                          className="pointer-events-none ml-[84px] border-b border-white/[0.09] md:ml-[90px]"
+                          className="pointer-events-none absolute inset-x-0 bottom-0 ml-[84px] border-b border-white/[0.09] md:ml-[90px]"
                         />
                       </li>
                     );

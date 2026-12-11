@@ -324,7 +324,19 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   }, [sleepTimer, toast]);
 
   const handlePlayNext = useCallback((song: Song) => {
-    const { customQueue: cq, libraryQueue: lq, currentIndex: ci, current: cur } = liveRef.current;
+    const {
+      customQueue: cq,
+      libraryQueue: lq,
+      currentIndex: ci,
+      current: cur,
+      isOnline: online,
+      cachedIds: cached,
+      t: tr,
+    } = liveRef.current;
+    if (!online && !cached.has(song.id)) {
+      toast(tr("offline.toastUnavailable"), "warning");
+      return;
+    }
     const base = cq ?? lq;
     if (ci < 0 || !cur) {
       const nextQueue = [song, ...base.filter((item) => item.id !== song.id)];
@@ -333,17 +345,29 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       if (typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
         window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: song.id }));
       }
-      toast(`Playing “${song.title}”`, "success");
+      toast(tr("track.toastPlaying", { title: song.title }), "success");
       return;
     }
     const head = base.slice(0, ci + 1);
     const tail = base.slice(ci + 1).filter((item) => item.id !== song.id);
     setCustomQueue([...head, song, ...tail]);
-    toast(`Playing “${song.title}” next`, "success");
+    toast(tr("track.toastPlayNext", { title: song.title }), "success");
   }, [toast]);
 
   const handleAddToQueue = useCallback((song: Song) => {
-    const { customQueue: cq, libraryQueue: lq, currentIndex: ci, current: cur } = liveRef.current;
+    const {
+      customQueue: cq,
+      libraryQueue: lq,
+      currentIndex: ci,
+      current: cur,
+      isOnline: online,
+      cachedIds: cached,
+      t: tr,
+    } = liveRef.current;
+    if (!online && !cached.has(song.id)) {
+      toast(tr("offline.toastUnavailable"), "warning");
+      return;
+    }
     const base = cq ?? lq;
     if (ci < 0 || !cur) {
       const nextQueue = [song, ...base.filter((item) => item.id !== song.id)];
@@ -352,13 +376,13 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       if (typeof window !== "undefined" && (window as { __otoIsRemote?: boolean }).__otoIsRemote) {
         window.dispatchEvent(new CustomEvent("oto:remote-play-id", { detail: song.id }));
       }
-      toast(`Added “${song.title}” to queue`, "success");
+      toast(tr("track.toastQueued", { title: song.title }), "success");
       return;
     }
     const head = base.slice(0, ci + 1);
     const tail = base.slice(ci + 1).filter((item) => item.id !== song.id);
     setCustomQueue([...head, ...tail, song]);
-    toast(`Added “${song.title}” to queue`, "success");
+    toast(tr("track.toastQueued", { title: song.title }), "success");
   }, [toast]);
 
   const handleSelectUpNext = useCallback((offset: number) => {

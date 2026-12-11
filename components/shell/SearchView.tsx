@@ -7,6 +7,7 @@ import { useLanguage } from "@/lib/i18n";
 import { groupByAlbum, groupByArtist, type Group } from "@/src/library/collections";
 import { useToast } from "../Toast";
 import type { DownloadTask, Song } from "../types";
+import SwipePlayNextRow from "./SwipePlayNextRow";
 
 export type SearchScope = "online" | "library";
 
@@ -598,6 +599,8 @@ function SearchView({
                             active={currentId === s.id}
                             playing={currentId === s.id && playing}
                             onClick={() => handleSelectSong(s)}
+                            onSwipePlayNext={() => onPlayNext(s)}
+                            swipeLabel={t("track.playNext")}
                             right={
                               <MoreButton
                                 label={`More actions for ${s.title}`}
@@ -710,6 +713,8 @@ function SearchView({
                       active={currentId === song.id}
                       playing={currentId === song.id && playing}
                       onClick={() => handleSelectSong(song, libraryMatches.songs)}
+                      onSwipePlayNext={() => onPlayNext(song)}
+                      swipeLabel={t("track.playNext")}
                       right={
                         <MoreButton
                           label={`More actions for ${song.title}`}
@@ -762,6 +767,8 @@ function SearchView({
                         active={localSong ? currentId === localSong.id : false}
                         playing={localSong ? currentId === localSong.id && playing : false}
                         previewing={!localSong && previewId === item.id}
+                        onSwipePlayNext={localSong ? () => onPlayNext(localSong) : undefined}
+                        swipeLabel={t("track.playNext")}
                         onClick={() => {
                           if (localSong) {
                             handleSelectSong(localSong);
@@ -957,6 +964,8 @@ function SearchRow({
   playing = false,
   previewing = false,
   onClick,
+  onSwipePlayNext,
+  swipeLabel,
   right,
 }: {
   starred?: boolean;
@@ -968,11 +977,17 @@ function SearchRow({
   playing?: boolean;
   previewing?: boolean;
   onClick: () => void;
+  onSwipePlayNext?: () => void;
+  swipeLabel?: string;
   right?: React.ReactNode;
 }) {
   return (
-    <li className="relative">
-      <div className="flex items-center pr-3 transition-colors hover:bg-white/[0.04] active:bg-white/[0.07] md:pr-6">
+    <li className="relative overflow-hidden">
+      <SwipePlayNextRow
+        onSwipePlayNext={onSwipePlayNext}
+        label={swipeLabel ?? "Play Next"}
+        className="flex items-center pr-3 transition-colors hover:bg-white/[0.04] active:bg-white/[0.07] md:pr-6"
+      >
         {/* Left gutter for yellow star — matches iOS 26 Apple Music exact alignment */}
         <div className="flex w-[26px] shrink-0 items-center justify-center pl-1 md:w-[30px]">
           {starred && (
@@ -1039,7 +1054,7 @@ function SearchRow({
 
         {/* Right accessory */}
         {right && <div className="shrink-0">{right}</div>}
-      </div>
+      </SwipePlayNextRow>
 
       {/* Hairline divider aligned with artwork left edge */}
       <div
