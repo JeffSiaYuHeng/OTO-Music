@@ -31,7 +31,7 @@ function GroupGrid({ songs, mode, onOpenGroup, onBack }: GroupGridProps) {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="shrink-0 px-4 pb-3 md:px-6" style={{ paddingTop: 'max(var(--space-4), env(safe-area-inset-top))' }}>
+      <div className="shrink-0 px-4 pb-3 md:px-6" style={{ paddingTop: 'calc(env(safe-area-inset-top) + var(--space-4))' }}>
         <div className="mb-2.5 flex items-center gap-3">
           {onBack && (
             <button

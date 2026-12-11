@@ -105,7 +105,7 @@ function MobileLibraryHub({
     <section className="view-enter flex min-w-0 flex-1 flex-col overflow-hidden md:hidden" aria-label="Library">
       <div
         className="flex-1 overflow-y-auto px-5 pb-36"
-        style={{ paddingTop: "max(var(--space-5), env(safe-area-inset-top))" }}
+        style={{ paddingTop: "calc(env(safe-area-inset-top) + var(--space-5))" }}
       >
         <div className="flex items-center justify-between">
           <h1 className="text-[30px] font-bold tracking-tight text-label">{t("nav.library")}</h1>

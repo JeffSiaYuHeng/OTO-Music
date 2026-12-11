@@ -866,7 +866,17 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           : "library";
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-base text-label">
+    <div className="fixed inset-0 flex w-full flex-col overflow-hidden bg-base text-label">
+      {/* iOS PWA status-bar scrim so scrolling content fades cleanly beneath the notch / Dynamic Island */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 z-30 md:hidden"
+        style={{
+          height: "calc(env(safe-area-inset-top) + 10px)",
+          background:
+            "linear-gradient(to bottom, var(--bg-base) 0%, color-mix(in srgb, var(--bg-base) 82%, transparent) 62%, transparent 100%)",
+        }}
+      />
 
       {!isOnline && (
         <div

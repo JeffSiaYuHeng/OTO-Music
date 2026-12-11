@@ -400,7 +400,7 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
     <section className="flex min-w-0 flex-1 flex-col overflow-hidden" aria-label="Account">
       <header
         className="shrink-0 border-b border-[var(--sep)] px-4 pb-3 md:px-6"
-        style={{ paddingTop: 'max(var(--space-4), env(safe-area-inset-top))' }}
+        style={{ paddingTop: 'calc(env(safe-area-inset-top) + var(--space-4))' }}
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">

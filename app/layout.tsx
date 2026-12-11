@@ -31,7 +31,7 @@ export const viewport: Viewport = {
   userScalable: false,
   viewportFit: 'cover',
   themeColor: [
-    { media: '(prefers-color-scheme: dark)', color: '#0A0A0D' },
+    { media: '(prefers-color-scheme: dark)', color: '#1b1b1e' },
     { media: '(prefers-color-scheme: light)', color: '#F7F7FA' },
   ],
 };
@@ -49,7 +49,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         {/* Tells the browser the page is a music surface, which keeps audio
             alive when the screen locks on Android. */}
-        <meta name="theme-color" content="#0A0A0D" />
+        <meta name="theme-color" content="#1b1b1e" />
       </head>
       <body className="min-h-dvh bg-base text-label antialiased">
         <PwaSetup />

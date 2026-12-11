@@ -247,12 +247,16 @@ function MobileBottomDock({
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 grid items-end px-3 md:hidden"
-      style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-40 grid w-full max-w-full grid-cols-[minmax(0,1fr)] items-end md:hidden"
+      style={{
+        paddingBottom: "max(10px, env(safe-area-inset-bottom))",
+        paddingLeft: "max(12px, env(safe-area-inset-left))",
+        paddingRight: "max(12px, env(safe-area-inset-right))",
+      }}
     >
       {/* Collapsed 3-Piece Bar (when scrolled down) — anchored in same bottom grid cell */}
       <div
-        className="col-start-1 row-start-1 flex items-center gap-2 self-end will-change-[transform,opacity]"
+        className="col-start-1 row-start-1 flex w-full min-w-0 max-w-full items-center gap-2 self-end will-change-[transform,opacity]"
         style={{
           opacity: collapsed ? 1 : 0,
           transform: collapsed ? "translate3d(0, 0, 0) scale(1)" : "translate3d(0, 14px, 0) scale(0.95)",
@@ -346,7 +350,7 @@ function MobileBottomDock({
 
       {/* Expanded Full Stack (at top / scrolling up) — shares bottom grid cell */}
       <div
-        className="col-start-1 row-start-1 flex flex-col gap-2 self-end will-change-[transform,opacity]"
+        className="col-start-1 row-start-1 flex w-full min-w-0 max-w-full flex-col gap-2 self-end will-change-[transform,opacity]"
         style={{
           opacity: collapsed ? 0 : 1,
           transform: collapsed ? "translate3d(0, 20px, 0) scale(0.96)" : "translate3d(0, 0, 0) scale(1)",
@@ -357,7 +361,7 @@ function MobileBottomDock({
       >
         {/* Floating Mini-Player Pill */}
         {song && (
-          <div className="oto-glass pointer-events-auto relative flex h-[54px] items-center gap-2.5 overflow-hidden rounded-full pl-2.5 pr-3">
+          <div className="oto-glass pointer-events-auto relative flex h-[54px] w-full min-w-0 max-w-full items-center gap-2.5 overflow-hidden rounded-full pl-2.5 pr-3">
             <button
               type="button"
               onTouchStart={onPillTouchStart}
@@ -426,7 +430,7 @@ function MobileBottomDock({
         {/* Floating Liquid Glass Bottom Tab Bar */}
         <nav
           aria-label="Mobile tabs"
-          className="oto-glass pointer-events-auto grid h-[58px] grid-cols-4 items-center rounded-full px-2"
+          className="oto-glass pointer-events-auto grid h-[58px] w-full min-w-0 max-w-full grid-cols-4 items-center rounded-full px-2"
         >
           {tabs.map((tab) => {
             const active = activeTab === tab.id;

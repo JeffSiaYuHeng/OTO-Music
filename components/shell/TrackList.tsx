@@ -320,7 +320,7 @@ function TrackList({
         className={`relative z-20 shrink-0 bg-base px-4 pb-2.5 transition-colors md:px-6 ${
           compactBarVisible ? "border-b border-white/[0.09]" : "border-b border-transparent"
         }`}
-        style={{ paddingTop: "max(12px, env(safe-area-inset-top))" }}
+        style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}
       >
         <div className="mx-auto flex w-full max-w-[960px] items-center justify-between gap-3">
           {/* Left circular Back button */}

@@ -623,7 +623,7 @@ export default function FullscreenPlayer({
         ref={mobileSheetRef}
         className="relative z-10 flex min-h-0 flex-1 flex-col px-6 pb-6 md:hidden"
         style={{
-          paddingTop: "max(12px, env(safe-area-inset-top))",
+          paddingTop: "calc(env(safe-area-inset-top) + 10px)",
           paddingBottom: "max(20px, env(safe-area-inset-bottom))",
         }}
       >

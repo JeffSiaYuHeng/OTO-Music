@@ -292,7 +292,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
     <section className="view-enter flex min-w-0 flex-1 flex-col overflow-hidden bg-base" aria-label="Add Music">
       <div
         className="no-scrollbar md:scrollbar-thin flex-1 overflow-y-auto overflow-x-hidden px-4 pb-36 md:px-9 md:pb-28"
-        style={{ paddingTop: "max(var(--space-6), env(safe-area-inset-top))" }}
+        style={{ paddingTop: "calc(env(safe-area-inset-top) + var(--space-5))" }}
       >
         <div className="mx-auto w-full max-w-[920px]">
           {/* Header + 3-Tab Switcher (Search · URL · Status) */}
