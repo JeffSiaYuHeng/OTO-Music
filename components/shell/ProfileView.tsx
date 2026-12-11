@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { setAccessKey } from '@/lib/client';
 import { useLanguage } from '@/lib/i18n';
+import { usePwaInstall } from '@/lib/pwa-install';
 
 interface Profile {
   id: string;
@@ -76,6 +77,7 @@ function inviteUrlFor(token: string): string {
 
 export default function ProfileView({ onBack }: { onBack?: () => void }) {
   const { t, lang, setLang } = useLanguage();
+  const { isStandalone, installed, triggerInstall } = usePwaInstall();
   const [me, setMe] = useState<Profile | null>(null);
   const [user, setUser] = useState<AccountUser | null>(null);
   const [authRequired, setAuthRequired] = useState(true);
@@ -437,6 +439,42 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
             {error}
           </p>
         )}
+
+        {/* PWA One-Click App Install Card */}
+        <div className="mb-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/icons/icon-192.png" alt="" className="size-11 shrink-0 rounded-xl border border-white/10 shadow-sm" />
+              <div className="min-w-0 flex-1">
+                <h2 className="t-title-3 font-semibold">{t("pwa.cardTitle")}</h2>
+                <p className="t-caption mt-0.5 text-label-3">
+                  {isStandalone || installed ? t("pwa.installedDesc") : t("pwa.cardDesc")}
+                </p>
+              </div>
+            </div>
+
+            {isStandalone || installed ? (
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--success)_16%,transparent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--success)]">
+                <span>✓</span>
+                <span>{t("pwa.installed")}</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void triggerInstall()}
+                className="press inline-flex shrink-0 items-center gap-2 rounded-full bg-[var(--tint)] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:brightness-110"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 3v12" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <path d="M5 21h14" />
+                </svg>
+                <span>{t("pwa.installOneClick")}</span>
+              </button>
+            )}
+          </div>
+        </div>
 
         {/* Preferences / Language Section */}
         <div className="mb-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">

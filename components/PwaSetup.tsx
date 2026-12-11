@@ -1,15 +1,17 @@
 'use client';
 
 import { useEffect } from 'react';
+import { pwaInstallController } from '@/lib/pwa-install';
 
 /**
- * Registers the service worker.
+ * Registers the service worker and captures early `beforeinstallprompt` events.
  *
- * Only in production: in `next dev` the worker would cache the dev bundle and
- * serve stale modules, which makes hot reload look broken.
+ * Service worker only registers in production: in `next dev` the worker would
+ * cache the dev bundle and serve stale modules.
  */
 export default function PwaSetup() {
   useEffect(() => {
+    pwaInstallController.init();
     if (process.env.NODE_ENV !== 'production') return;
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
 

@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useMemo, useState } from "react";
 import { useLanguage } from "@/lib/i18n";
+import { usePwaInstall } from "@/lib/pwa-install";
 import type { Song } from "../types";
 
 export type LibraryView =
@@ -30,8 +31,17 @@ interface SidebarProps {
 
 const SIDEBAR_STORAGE_KEY = "oto.sidebarCollapsed";
 
-function NavIcon({ id, active }: { id: LibraryView | "playlist" | "add"; active?: boolean }) {
+function NavIcon({ id, active }: { id: LibraryView | "playlist" | "add" | "install"; active?: boolean }) {
   const cls = `size-[17px] shrink-0 transition-colors ${active ? "text-[var(--tint)]" : "text-[var(--tint-text)]/85"}`;
+  if (id === "install") {
+    return (
+      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="4" y="3" width="16" height="18" rx="3" />
+        <path d="M12 7v8" />
+        <polyline points="8.5 11.5 12 15 15.5 11.5" />
+      </svg>
+    );
+  }
   if (id === "home") {
     return (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
@@ -123,6 +133,8 @@ function Sidebar({
   downloadActive,
 }: SidebarProps) {
   const { t } = useLanguage();
+  const { isStandalone, installed, triggerInstall } = usePwaInstall();
+  const showInstallBtn = !isStandalone && !installed;
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [collapsed, setCollapsed] = useState(false);
@@ -383,6 +395,15 @@ function Sidebar({
             badge={downloadActive ? 1 : undefined}
             highlightBadge={downloadActive}
           />
+          {showInstallBtn && (
+            <Row
+              collapsed={collapsed}
+              active={false}
+              icon={<NavIcon id="install" active={false} />}
+              label={t("pwa.installBtn")}
+              onClick={() => void triggerInstall()}
+            />
+          )}
           <Row
             collapsed={collapsed}
             active={!playlist && view === "account"}

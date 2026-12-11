@@ -3,6 +3,7 @@
 import { memo, useMemo, useState } from "react";
 import { thumbUrl } from "@/lib/client";
 import { useLanguage } from "@/lib/i18n";
+import { usePwaInstall } from "@/lib/pwa-install";
 import type { Song } from "../types";
 import type { LibraryView } from "./Sidebar";
 
@@ -30,6 +31,8 @@ function MobileLibraryHub({
   onPlay,
 }: MobileLibraryHubProps) {
   const { t } = useLanguage();
+  const { isStandalone, installed, triggerInstall } = usePwaInstall();
+  const showInstallBtn = !isStandalone && !installed;
   const [showPlaylists, setShowPlaylists] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
@@ -227,6 +230,24 @@ function MobileLibraryHub({
               </svg>
             </button>
           ))}
+
+          {showInstallBtn && (
+            <button
+              type="button"
+              onClick={() => void triggerInstall()}
+              className="press flex w-full items-center gap-3.5 py-3 text-left"
+            >
+              <svg className="size-5 text-[var(--tint)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="5" y="2.5" width="14" height="19" rx="3" />
+                <path d="M12 7v8" />
+                <polyline points="8.5 11.5 12 15 15.5 11.5" />
+              </svg>
+              <span className="flex-1 text-[16px] font-medium text-label">{t("pwa.installBtn")}</span>
+              <svg className="size-4 text-label-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
+          )}
         </div>
 
         {/* Recently Added 2-Column Grid */}

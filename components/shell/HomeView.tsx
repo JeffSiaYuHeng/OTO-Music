@@ -3,6 +3,7 @@
 import { memo, useMemo, useRef } from "react";
 import { thumbUrl } from "@/lib/client";
 import { useLanguage } from "@/lib/i18n";
+import { usePwaInstall } from "@/lib/pwa-install";
 import type { Song } from "../types";
 import type { LibraryView } from "./Sidebar";
 
@@ -95,6 +96,8 @@ function HomeView({
   onNavigate,
 }: HomeViewProps) {
   const { t } = useLanguage();
+  const { isStandalone, installed, triggerInstall } = usePwaInstall();
+  const showInstallBtn = !isStandalone && !installed;
   const recentSongs = useMemo(
     () => [...songs].sort((a, b) => b.addedAt - a.addedAt).slice(0, 16),
     [songs],
@@ -135,19 +138,35 @@ function HomeView({
         className="no-scrollbar md:scrollbar-thin flex-1 overflow-y-auto overflow-x-hidden px-4 pb-36 md:px-9 md:pb-28"
         style={{ paddingTop: "max(var(--space-6), env(safe-area-inset-top))" }}
       >
-        <div className="flex items-end justify-between gap-4">
+        <div className="flex items-end justify-between gap-3">
           <h1 className="t-title-large font-bold tracking-tight text-label">{t("nav.home")}</h1>
-          {songs.length > 0 && (
-            <button
-              onClick={onShuffleAll}
-              className="press inline-flex items-center gap-1.5 rounded-full bg-[var(--tint)] px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:brightness-110"
-            >
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                <polygon points="6 4 20 12 6 20 6 4" />
-              </svg>
-              <span>{t("home.shuffle")}</span>
-            </button>
-          )}
+          <div className="flex shrink-0 items-center gap-2">
+            {showInstallBtn && (
+              <button
+                type="button"
+                onClick={() => void triggerInstall()}
+                className="press inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-xs font-semibold text-white/90 backdrop-blur-md transition-colors hover:bg-white/[0.15]"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M12 3v12" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <path d="M5 21h14" />
+                </svg>
+                <span>{t("pwa.installBtn")}</span>
+              </button>
+            )}
+            {songs.length > 0 && (
+              <button
+                onClick={onShuffleAll}
+                className="press inline-flex items-center gap-1.5 rounded-full bg-[var(--tint)] px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:brightness-110"
+              >
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                  <polygon points="6 4 20 12 6 20 6 4" />
+                </svg>
+                <span>{t("home.shuffle")}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Top Picks for You */}

@@ -240,6 +240,25 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     "modal.fieldYear": "Year",
     "modal.fieldTrack": "Track #",
     "modal.fieldGenre": "Genre",
+
+    // PWA Install
+    "pwa.installBtn": "Install App",
+    "pwa.installOneClick": "1-Click Install App",
+    "pwa.installed": "Installed as App",
+    "pwa.cardTitle": "Desktop & Mobile App (PWA)",
+    "pwa.cardDesc": "Install OTO Music to your home screen or desktop for a fullscreen native window, instant launch, and lock-screen controls.",
+    "pwa.installedDesc": "OTO Music is currently running in standalone installed app mode.",
+    "pwa.toastInstalled": "OTO Music installed!",
+    "pwa.guideTitle": "Install OTO Music",
+    "pwa.guideSubtitle": "Fullscreen native player & lock-screen controls",
+    "pwa.iosStep1": "Tap the Share icon in Safari's toolbar",
+    "pwa.iosStep2": "Scroll down and tap “Add to Home Screen”",
+    "pwa.iosStep3": "Tap “Add” in the top-right corner to launch as an app",
+    "pwa.macStep1": "Click File (or the Share button) in Safari's top bar",
+    "pwa.macStep2": "Select “Add to Dock…” and click Add",
+    "pwa.desktopStep1": "Click the Install icon on the right side of the browser address bar (or open the ⋮ menu)",
+    "pwa.desktopStep2": "Choose “Install OTO Music” (or launch it directly if already installed)",
+    "pwa.gotIt": "Got it",
   },
   zh: {
     // Nav & Shell
@@ -468,6 +487,25 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     "modal.fieldYear": "年份",
     "modal.fieldTrack": "音轨号",
     "modal.fieldGenre": "流派",
+
+    // PWA Install
+    "pwa.installBtn": "安装应用",
+    "pwa.installOneClick": "一键安装桌面 / 手机应用",
+    "pwa.installed": "已作为独立应用运行",
+    "pwa.cardTitle": "应用安装 (PWA)",
+    "pwa.cardDesc": "将 OTO Music 一键安装到手机主屏幕或电脑桌面，获得无浏览器边框的原生全屏体验、秒开缓存与锁屏播放控制。",
+    "pwa.installedDesc": "当前正以已安装的独立原生应用模式运行 OTO Music。",
+    "pwa.toastInstalled": "OTO Music 已成功安装到设备！",
+    "pwa.guideTitle": "安装 OTO Music 应用",
+    "pwa.guideSubtitle": "添加至主屏幕或程序坞，享受全屏原生体验与锁屏控制",
+    "pwa.iosStep1": "点击 Safari 浏览器底部或顶部的“分享”图标",
+    "pwa.iosStep2": "在菜单中向下滑动，选择“添加到主屏幕”",
+    "pwa.iosStep3": "点击右上角“添加”，即可从主屏幕独立启动",
+    "pwa.macStep1": "点击 Safari 顶部菜单栏“文件”或地址栏右侧“分享”按钮",
+    "pwa.macStep2": "选择“添加到程序坞 (Add to Dock)”并确认",
+    "pwa.desktopStep1": "点击浏览器地址栏右侧的“安装应用”图标（或点击右上角 ⋮ 菜单）",
+    "pwa.desktopStep2": "选择“安装 OTO Music”（若已安装，可直接从桌面或启动台打开）",
+    "pwa.gotIt": "我知道了",
   },
 };
 

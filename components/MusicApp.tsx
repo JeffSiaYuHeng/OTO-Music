@@ -16,6 +16,7 @@ import { useActiveDevice } from "@/lib/use-active-device";
 import MobileLibraryHub from "./shell/MobileLibraryHub";
 import MobileBottomDock, { type MobileTab } from "./shell/MobileBottomDock";
 import { EditModal, ConfirmModal } from "./Modals";
+import PwaInstallSheet from "./PwaInstallSheet";
 import type { DownloadTask, Song } from "./types";
 
 const DownloadView = dynamic(() => import("./shell/DownloadView"));
@@ -84,9 +85,17 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Restore saved shuffle / repeat preferences
+  // Restore saved shuffle / repeat preferences & handle PWA manifest shortcut ?view=
   useEffect(() => {
     try {
+      const params = new URLSearchParams(window.location.search);
+      const v = params.get("view");
+      if (v === "songs" || v === "download" || v === "search" || v === "albums" || v === "artists") {
+        setView(v);
+        params.delete("view");
+        const qs = params.toString();
+        window.history.replaceState({}, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+      }
       const savedShuffle = window.localStorage.getItem("oto.shuffle");
       if (savedShuffle === "1") setShuffle(true);
       const savedRepeat = window.localStorage.getItem("oto.repeat");
@@ -97,6 +106,12 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       // ignore
     }
   }, []);
+
+  useEffect(() => {
+    const onInstalled = () => toast(t("pwa.toastInstalled"), "success");
+    window.addEventListener("appinstalled", onInstalled);
+    return () => window.removeEventListener("appinstalled", onInstalled);
+  }, [toast, t]);
 
   useEffect(() => {
     try {
@@ -931,6 +946,8 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           onConfirm={() => void handleDeletePlaylist(deletingPlaylist)}
         />
       )}
+
+      <PwaInstallSheet />
 
       <p className="sr-only" suppressHydrationWarning>
         Library synced at {new Date(syncedAt).toLocaleString()}
