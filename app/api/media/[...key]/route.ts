@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
 
 const execFileAsync = promisify(execFile);
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
-const ALLOWED_WIDTHS = new Set([160, 320]);
+const ALLOWED_WIDTHS = new Set([160, 320, 512]);
 const inFlightThumbs = new Map<string, Promise<string | null>>();
 
 function makeEtag(size: number, mtimeMs: number, suffix = ''): string {
@@ -29,10 +29,14 @@ async function getOrCreateThumb(
   relKey: string,
   mtimeMs: number,
   width: number,
+  format: 'webp' | 'jpg' = 'webp',
 ): Promise<string | null> {
   const hash = crypto.createHash('sha1').update(`${relKey}|${Math.floor(mtimeMs)}`).digest('hex').slice(0, 20);
-  const thumbDir = path.join(cacheDir, 'thumbs', String(width));
-  const thumbPath = path.join(thumbDir, `${hash}.webp`);
+  const dirKey = format === 'jpg' ? `${width}-jpg` : String(width);
+  const ext = format === 'jpg' ? 'jpg' : 'webp';
+  const quality = format === 'jpg' ? 88 : 80;
+  const thumbDir = path.join(cacheDir, 'thumbs', dirKey);
+  const thumbPath = path.join(thumbDir, `${hash}.${ext}`);
 
   // Fast path: already cached on disk
   try {
@@ -49,10 +53,10 @@ async function getOrCreateThumb(
   const task = (async () => {
     try {
       await fsp.mkdir(thumbDir, { recursive: true });
-      const tmpPath = `${thumbPath}.${process.pid}.${Date.now()}.tmp.webp`;
+      const tmpPath = `${thumbPath}.${process.pid}.${Date.now()}.tmp.${ext}`;
       await execFileAsync(
         'vipsthumbnail',
-        [srcPath, '-s', `${width}x${width}`, '-c', '-o', `${tmpPath}[Q=80]`],
+        [srcPath, '-s', `${width}x${width}`, '-c', '-o', `${tmpPath}[Q=${quality}]`],
         { timeout: 10_000 },
       );
       await fsp.rename(tmpPath, thumbPath);
@@ -92,14 +96,15 @@ export async function GET(
   const stat = await fsp.stat(full).catch(() => null);
   if (!stat?.isFile()) return new NextResponse('Not found', { status: 404 });
 
-  // On-demand WebP thumbnail for cover images (?w=160 or ?w=320)
+  // On-demand square thumbnail for cover images (?w=160|320|512, optional &fmt=jpg)
   const ext = path.extname(full).toLowerCase();
   const reqWidth = Number(url.searchParams.get('w') ?? '');
+  const reqFmt: 'webp' | 'jpg' = url.searchParams.get('fmt') === 'jpg' ? 'jpg' : 'webp';
   if (IMAGE_EXTS.has(ext) && ALLOWED_WIDTHS.has(reqWidth)) {
-    const etag = makeEtag(stat.size, stat.mtimeMs, `-w${reqWidth}`);
+    const etag = makeEtag(stat.size, stat.mtimeMs, `-w${reqWidth}${reqFmt === 'jpg' ? '-jpg' : ''}`);
     const ifNoneMatch = req.headers.get('if-none-match');
     const thumbHeaders = new Headers({
-      'content-type': 'image/webp',
+      'content-type': reqFmt === 'jpg' ? 'image/jpeg' : 'image/webp',
       'etag': etag,
       'cache-control': 'private, max-age=604800, stale-while-revalidate=86400',
       'vary': 'Cookie',
@@ -109,7 +114,7 @@ export async function GET(
       return new NextResponse(null, { status: 304, headers: thumbHeaders });
     }
 
-    const thumbPath = await getOrCreateThumb(full, scope.cacheDir, rel, stat.mtimeMs, reqWidth);
+    const thumbPath = await getOrCreateThumb(full, scope.cacheDir, rel, stat.mtimeMs, reqWidth, reqFmt);
     if (thumbPath) {
       try {
         const buf = await fsp.readFile(thumbPath);

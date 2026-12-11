@@ -53,10 +53,24 @@ export function isMediaSessionSupported(): boolean {
  * so offer the largest first. Root-relative URLs are resolved against the
  * origin because the lock screen cannot resolve them itself.
  */
+function withQuery(url: string, extra: string): string {
+  return `${url}${url.includes('?') ? '&' : '?'}${extra}`;
+}
+
 function artworkFor(url: string | undefined, origin?: string): Array<{ src: string; sizes: string; type: string }> {
   if (!url) return [];
   const base = origin ?? (typeof location !== 'undefined' ? location.origin : '');
   const absolute = url.startsWith('http') ? url : `${base}${url.startsWith('/') ? '' : '/'}${url}`;
+  // Local /api/media covers may be 16:9 YouTube frames (1280x720). Request
+  // center-cropped 1:1 square JPEGs so iOS Lock Screen & Dynamic Island render
+  // crisp album art instead of a squished landscape video thumbnail.
+  const isLocalMedia = /\/api\/media\//.test(absolute) && !/[?&]w=/.test(absolute);
+  if (isLocalMedia) {
+    return [
+      { src: withQuery(absolute, 'w=512&fmt=jpg'), sizes: '512x512', type: 'image/jpeg' },
+      { src: withQuery(absolute, 'w=320&fmt=jpg'), sizes: '320x320', type: 'image/jpeg' },
+    ];
+  }
   return [
     { src: absolute, sizes: '512x512', type: 'image/jpeg' },
     { src: absolute, sizes: '256x256', type: 'image/jpeg' },
@@ -165,10 +179,11 @@ export function registerHandlers(handlers: MediaHandlers): () => void {
     ['stop', handlers.stop],
   ];
 
+  // Explicitly clear omitted actions (notably seekbackward/seekforward) so iOS
+  // Lock Screen shows Previous/Next track buttons instead of 10-second skips.
   for (const [action, handler] of bound) {
-    if (!handler) continue;
     try {
-      ms.setActionHandler(action, handler);
+      ms.setActionHandler(action, handler ?? null);
     } catch {
       /* unsupported action on this browser */
     }

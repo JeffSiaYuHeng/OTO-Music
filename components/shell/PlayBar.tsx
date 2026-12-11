@@ -348,14 +348,30 @@ export default function PlayBar({
   const metaAlbum = song?.album;
   const metaCover = song?.coverUrl;
 
+  function publishMetadata(target?: Song) {
+    const title = target?.title ?? metaTitle;
+    if (!title) return;
+    const artist = target?.artist ?? metaArtist ?? '';
+    const albumRaw = target?.album ?? metaAlbum;
+    let cover = target?.coverUrl ?? metaCover ?? undefined;
+    if (cover && cover.startsWith('/api/media/')) {
+      const key = getAccessKey();
+      if (key && !/[?&]key=/.test(cover)) {
+        cover = `${cover}${cover.includes('?') ? '&' : '?'}key=${encodeURIComponent(key)}`;
+      }
+    }
+    setMetadata({
+      title,
+      artist,
+      album: albumRaw && albumRaw !== 'Unknown Album' ? albumRaw : undefined,
+      artworkUrl: cover,
+    });
+  }
+
   useEffect(() => {
     if (!metaTitle) return;
-    setMetadata({
-      title: metaTitle,
-      artist: metaArtist ?? '',
-      album: metaAlbum && metaAlbum !== 'Unknown Album' ? metaAlbum : undefined,
-      artworkUrl: metaCover || undefined,
-    });
+    publishMetadata(song);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [metaTitle, metaArtist, metaAlbum, metaCover]);
 
   // Keep the OS playback state in sync; this drives the lock-screen play/pause
@@ -385,18 +401,22 @@ export default function PlayBar({
    *     old track while the new one fades in is what makes "next" feel like
    *     Apple Music rather than a page reload.
    */
+  const swappingTrackRef = useRef(false);
+
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !song) return;
 
     let cancelled = false;
     const targetVolume = volume;
+    // When the page is hidden (iPhone screen locked / backgrounded), iOS heavily
+    // throttles setTimeout and may drop the audio session if play() waits behind
+    // timer loops. Swap immediately with zero delay in the background.
+    const isHidden = typeof document !== 'undefined' && document.hidden;
 
-    // Fade out whatever is playing, then swap. Keep it short: a long fade makes
-    // rapid skipping feel sluggish.
     const fadeOut = async () => {
+      if (isHidden || audio.paused) return;
       const steps = 6;
-      const from = audio.volume;
       for (let i = steps; i > 0 && !cancelled; i -= 1) {
         audio.volume = targetVolume * (i / steps);
         await new Promise((r) => setTimeout(r, 18));
@@ -410,8 +430,12 @@ export default function PlayBar({
         setDuration(song.duration || 0);
         return;
       }
+      swappingTrackRef.current = true;
       await fadeOut();
-      if (cancelled) return;
+      if (cancelled) {
+        swappingTrackRef.current = false;
+        return;
+      }
 
       const resumeAt = pendingSeekRef.current ?? 0;
       const shouldPlay = pendingPlayRef.current ?? true;
@@ -427,32 +451,39 @@ export default function PlayBar({
         setProgress(0);
       }
       setDuration(song.duration || 0);
+      publishMetadata(song);
 
       if (!shouldPlay) {
         audio.volume = targetVolume;
+        swappingTrackRef.current = false;
         setPlaying(false);
         return;
       }
 
-      // Start muted and fade in, so the first frame is never a loud pop.
-      audio.volume = 0;
+      audio.volume = isHidden ? targetVolume : 0;
 
       try {
-        // `play()` resolves once playback has actually begun, which is the
-        // earliest safe point to fade in.
+        // `play()` resolves once playback has actually begun.
         await audio.play();
+        swappingTrackRef.current = false;
         if (resumeAt > 0 && Math.abs(audio.currentTime - resumeAt) > 1.5) {
           audio.currentTime = resumeAt;
         }
         if (cancelled) return;
         setPlaying(true);
-        const steps = 8;
-        for (let i = 1; i <= steps && !cancelled; i += 1) {
-          audio.volume = targetVolume * (i / steps);
-          await new Promise((r) => setTimeout(r, 18));
+        publishMetadata(song);
+        setPlaybackState('playing');
+        setPositionState(audio.currentTime, audio.duration || song.duration || 0);
+        if (!isHidden) {
+          const steps = 8;
+          for (let i = 1; i <= steps && !cancelled; i += 1) {
+            audio.volume = targetVolume * (i / steps);
+            await new Promise((r) => setTimeout(r, 18));
+          }
         }
         if (!cancelled) audio.volume = targetVolume;
       } catch {
+        swappingTrackRef.current = false;
         if (!cancelled) setPlaying(false);
       }
     };
@@ -612,6 +643,8 @@ export default function PlayBar({
   }, []);
 
   useEffect(() => {
+    // Deliberately omit seekbackward / seekforward: on iOS Safari, registering
+    // them replaces the Lock Screen Previous / Next buttons with +/-10s skips.
     const cleanup = registerHandlers({
       play: () => {
         const audio = audioRef.current;
@@ -621,31 +654,32 @@ export default function PlayBar({
           onIndexChangeRef.current(0);
           return;
         }
-        void audio.play().then(() => setPlaying(true)).catch(() => {});
+        void audio
+          .play()
+          .then(() => {
+            setPlaying(true);
+            setPlaybackState("playing");
+            setPositionState(audio.currentTime, audio.duration || current?.duration || 0);
+          })
+          .catch(() => {});
       },
       pause: () => {
-        audioRef.current?.pause();
+        const audio = audioRef.current;
+        audio?.pause();
         setPlaying(false);
+        setPlaybackState("paused");
+        if (audio) setPositionState(audio.currentTime, audio.duration || stateRef.current.duration || 0);
       },
       previoustrack: () => stepRef.current(-1),
       nexttrack: () => stepRef.current(1),
       seekto: (seconds) => {
         const audio = audioRef.current;
         if (!audio) return;
-        audio.currentTime = seconds;
-        setProgress(seconds);
-      },
-      seekbackward: (offset) => {
-        const audio = audioRef.current;
-        if (!audio) return;
-        audio.currentTime = Math.max(0, audio.currentTime - offset);
-        setProgress(audio.currentTime);
-      },
-      seekforward: (offset) => {
-        const audio = audioRef.current;
-        if (!audio) return;
-        audio.currentTime = Math.min(stateRef.current.duration, audio.currentTime + offset);
-        setProgress(audio.currentTime);
+        const dur = audio.duration || stateRef.current.duration || 0;
+        const clamped = dur > 0 ? Math.min(Math.max(0, seconds), dur) : Math.max(0, seconds);
+        audio.currentTime = clamped;
+        setProgress(clamped);
+        setPositionState(clamped, dur);
       },
       stop: () => {
         const audio = audioRef.current;
@@ -653,6 +687,7 @@ export default function PlayBar({
         audio.pause();
         audio.currentTime = 0;
         setPlaying(false);
+        setPlaybackState("paused");
       },
     });
     return cleanup;
@@ -762,12 +797,27 @@ export default function PlayBar({
         // Keeps playback going when the phone locks, and lets the OS treat this
         // element as a music stream rather than inline media.
         playsInline
+        onPlay={(e) => {
+          const el = e.currentTarget;
+          setPlaying(true);
+          setPlaybackState("playing");
+          if (stateRef.current.song) publishMetadata(stateRef.current.song);
+          setPositionState(el.currentTime, el.duration || stateRef.current.song?.duration || 0);
+        }}
+        onPause={(e) => {
+          if (swappingTrackRef.current) return;
+          const el = e.currentTarget;
+          setPlaying(false);
+          setPlaybackState("paused");
+          setPositionState(el.currentTime, el.duration || stateRef.current.song?.duration || 0);
+        }}
         onTimeUpdate={(e) => {
           if (!scrubbingRef.current) setProgress(e.currentTarget.currentTime);
         }}
         onLoadedMetadata={(e) => {
           const el = e.currentTarget;
-          setDuration(el.duration || song?.duration || 0);
+          const dur = el.duration || song?.duration || 0;
+          setDuration(dur);
           if (pendingSeekRef.current !== null) {
             const target = pendingSeekRef.current;
             pendingSeekRef.current = null;
@@ -778,8 +828,10 @@ export default function PlayBar({
               // ignore
             }
           }
+          if (stateRef.current.song) publishMetadata(stateRef.current.song);
+          setPositionState(el.currentTime, dur);
         }}
-        onSeeked={(e) => setPositionState(e.currentTarget.currentTime, e.currentTarget.duration)}
+        onSeeked={(e) => setPositionState(e.currentTarget.currentTime, e.currentTarget.duration || stateRef.current.duration || 0)}
         onEnded={() => {
           if (sleepTimer.mode === "track") {
             const audio = audioRef.current;
