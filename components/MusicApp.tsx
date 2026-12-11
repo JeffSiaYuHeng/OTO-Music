@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { api, setAccessKey, getAccessKey } from "@/lib/client";
 import { ToastProvider, useToast } from "./Toast";
 import { LanguageProvider, useLanguage } from "@/lib/i18n";
@@ -8,18 +9,19 @@ import Sidebar, { type LibraryView } from "./shell/Sidebar";
 import HomeView from "./shell/HomeView";
 import TrackList from "./shell/TrackList";
 import GroupGrid from "./shell/GroupGrid";
-import ProfileView from "./shell/ProfileView";
 import SearchView, { type SearchScope } from "./shell/SearchView";
 import type { Group } from "@/src/library/collections";
-import DownloadView from "./shell/DownloadView";
 import PlayBar, { type RepeatMode, type RightPanelMode, type SleepTimerState } from "./shell/PlayBar";
 import { useActiveDevice } from "@/lib/use-active-device";
-import RightDrawer from "./shell/RightDrawer";
-import FullscreenPlayer from "./shell/FullscreenPlayer";
 import MobileLibraryHub from "./shell/MobileLibraryHub";
 import MobileBottomDock, { type MobileTab } from "./shell/MobileBottomDock";
 import { EditModal, ConfirmModal } from "./Modals";
 import type { DownloadTask, Song } from "./types";
+
+const DownloadView = dynamic(() => import("./shell/DownloadView"));
+const ProfileView = dynamic(() => import("./shell/ProfileView"));
+const RightDrawer = dynamic(() => import("./shell/RightDrawer"));
+const FullscreenPlayer = dynamic(() => import("./shell/FullscreenPlayer"));
 
 interface MusicAppProps {
   initialSongs: Song[];
@@ -68,6 +70,49 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const [deleting, setDeleting] = useState<Song | null>(null);
   const [deletingPlaylist, setDeletingPlaylist] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const tasksInFlightRef = useRef(false);
+  const restoredTrackRef = useRef(false);
+
+  // Idle prefetch lazy chunks after first paint so view opens feel 0ms
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import("./shell/FullscreenPlayer");
+      void import("./shell/DownloadView");
+      void import("./shell/ProfileView");
+      void import("./shell/RightDrawer");
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Restore saved shuffle / repeat preferences
+  useEffect(() => {
+    try {
+      const savedShuffle = window.localStorage.getItem("oto.shuffle");
+      if (savedShuffle === "1") setShuffle(true);
+      const savedRepeat = window.localStorage.getItem("oto.repeat");
+      if (savedRepeat === "off" || savedRepeat === "all" || savedRepeat === "one") {
+        setRepeat(savedRepeat);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("oto.shuffle", shuffle ? "1" : "0");
+    } catch {
+      // ignore
+    }
+  }, [shuffle]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("oto.repeat", repeat);
+    } catch {
+      // ignore
+    }
+  }, [repeat]);
 
   useEffect(() => {
     if (!initialKey) {
@@ -92,11 +137,15 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   }, [toast]);
 
   const refreshTasks = useCallback(async () => {
+    if (tasksInFlightRef.current) return;
+    tasksInFlightRef.current = true;
     try {
       const result = await api<{ tasks: DownloadTask[] }>("/api/tasks");
       setTasks(result.tasks);
     } catch {
       /* transient */
+    } finally {
+      tasksInFlightRef.current = false;
     }
   }, []);
 
@@ -112,7 +161,10 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       return;
     }
     if (pollRef.current) return;
-    pollRef.current = setInterval(() => void refreshTasks(), 1200);
+    pollRef.current = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void refreshTasks();
+    }, 1500);
     return () => {
       if (pollRef.current) {
         clearInterval(pollRef.current);
@@ -147,6 +199,32 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const current = currentIndex >= 0 ? queue[currentIndex] : undefined;
   const isPlayingCurrent = Boolean(current) && playing;
   const upNext = currentIndex >= 0 ? queue.slice(currentIndex + 1, currentIndex + 31) : [];
+
+  // Persist last listened song & cue it paused on startup so PWA reloads never lose context
+  useEffect(() => {
+    if (!current?.id) return;
+    try {
+      window.localStorage.setItem("oto.lastSongId", current.id);
+    } catch {
+      // ignore
+    }
+  }, [current?.id]);
+
+  useEffect(() => {
+    if (restoredTrackRef.current || currentIndex >= 0 || songs.length === 0) return;
+    restoredTrackRef.current = true;
+    try {
+      const lastId = window.localStorage.getItem("oto.lastSongId");
+      if (!lastId) return;
+      const idx = songs.findIndex((s) => s.id === lastId);
+      if (idx >= 0) {
+        window.dispatchEvent(new CustomEvent("oto:prepare-paused"));
+        setCurrentIndex(idx);
+      }
+    } catch {
+      // ignore
+    }
+  }, [songs, currentIndex]);
 
   const cycleRepeat = useCallback(() => {
     setRepeat((r) => (r === "off" ? "all" : r === "all" ? "one" : "off"));
@@ -237,6 +315,10 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   }
 
   function play(song: Song, context?: Song[]) {
+    if (current?.id === song.id) {
+      window.dispatchEvent(new CustomEvent("oto:toggle"));
+      return;
+    }
     if (context && context.length > 0) {
       const idx = context.findIndex((s) => s.id === song.id);
       setCustomQueue(context);
@@ -440,6 +522,102 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       prevViewRef.current = view;
     }
   }, [view]);
+
+  // Global desktop keyboard shortcuts (ignored when typing in inputs / modals)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
+
+      // Cmd/Ctrl + K always opens Search
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setFullscreen(false);
+        setPlaylist(null);
+        setOpenGroup(null);
+        setView("search");
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (editing || deleting || deletingPlaylist) return;
+
+      switch (e.key) {
+        case " ":
+          if (target?.closest("button, a, [role='button'], [role='menuitem']")) return;
+          e.preventDefault();
+          if (currentIndex < 0 && queue.length > 0) {
+            setCurrentIndex(0);
+          } else {
+            window.dispatchEvent(new CustomEvent("oto:toggle"));
+          }
+          break;
+        case "ArrowRight":
+          e.preventDefault();
+          if (e.shiftKey) {
+            window.dispatchEvent(new CustomEvent("oto:step", { detail: 1 }));
+          } else {
+            window.dispatchEvent(new CustomEvent("oto:seek-by", { detail: 5 }));
+          }
+          break;
+        case "ArrowLeft":
+          e.preventDefault();
+          if (e.shiftKey) {
+            window.dispatchEvent(new CustomEvent("oto:step", { detail: -1 }));
+          } else {
+            window.dispatchEvent(new CustomEvent("oto:seek-by", { detail: -5 }));
+          }
+          break;
+        case "m":
+        case "M":
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent("oto:mute"));
+          break;
+        case "/":
+          e.preventDefault();
+          setFullscreen(false);
+          setPlaylist(null);
+          setOpenGroup(null);
+          setView("search");
+          break;
+        case "[":
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent("oto:toggle-sidebar"));
+          break;
+        case "l":
+        case "L":
+          e.preventDefault();
+          setRightPanel((prev) => (prev === "lyrics" ? "none" : "lyrics"));
+          break;
+        case "q":
+        case "Q":
+          e.preventDefault();
+          setRightPanel((prev) => (prev === "queue" ? "none" : "queue"));
+          break;
+        case "f":
+        case "F":
+          if (current) {
+            e.preventDefault();
+            setFullscreen((prev) => !prev);
+          }
+          break;
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [currentIndex, queue.length, current, editing, deleting, deletingPlaylist]);
 
   const handleSearchScopeChange = (next: SearchScope) => {
     setSearchScope(next);

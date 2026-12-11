@@ -3,6 +3,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { thumbUrl } from "@/lib/client";
 import { useLanguage } from "@/lib/i18n";
+import { usePlaybackClock } from "@/lib/playback-clock";
 import type { Song } from "../types";
 import DevicePicker from "./DevicePicker";
 import type { DeviceInfo } from "@/lib/use-active-device";
@@ -25,9 +26,32 @@ interface MobileBottomDockProps {
 }
 
 /**
+ * Isolated clock subscriber so 4Hz playback progress updates never re-render
+ * the entire MobileBottomDock tree.
+ */
+function MiniProgressLine({ fallbackDuration }: { fallbackDuration: number }) {
+  const { progress, duration } = usePlaybackClock();
+  const dur = duration || fallbackDuration || 0;
+  const pct = dur > 0 ? Math.min(100, Math.max(0, (progress / dur) * 100)) : 0;
+  if (pct <= 0) return null;
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute inset-x-4 bottom-[2px] h-[2px] overflow-hidden rounded-full bg-white/12"
+    >
+      <span
+        className="block h-full rounded-full bg-[var(--tint-text)]/85 transition-[width] duration-300 ease-linear"
+        style={{ width: `${pct}%` }}
+      />
+    </span>
+  );
+}
+
+/**
  * iOS 26 Apple Music Liquid Glass Bottom Dock:
  * - Expanded (at top / scrolling up): Mini-Player Pill + 4-tab bar (Home · Library · Add · Search)
  * - Collapsed (scrolling down): 3-piece compact row [Active Tab Circle] [Mini-Player Pill] [Search Circle]
+ * - Uses overlapping CSS Grid + pure transform/opacity (zero maxHeight layout jump, 60/120fps GPU composited)
  */
 function MobileBottomDock({
   activeTab,
@@ -46,32 +70,48 @@ function MobileBottomDock({
   const { t } = useLanguage();
   const [collapsed, setCollapsed] = useState(false);
   const lastScrollTopRef = useRef<WeakMap<EventTarget, number>>(new WeakMap());
+  const accumDeltaRef = useRef(0);
 
   // Expand automatically when switching tabs
   useEffect(() => {
     setCollapsed(false);
+    accumDeltaRef.current = 0;
   }, [activeTab]);
 
-  // Listen to any scrollable container on the page (capture phase)
+  // Listen to any scrollable container on the page (capture phase), ignoring iOS rubber-band bounce
   useEffect(() => {
     const onScroll = (e: Event) => {
       const target = e.target;
       if (!(target instanceof HTMLElement)) return;
-      // Ignore horizontal carousels
-      if (target.scrollHeight <= target.clientHeight + 24) return;
-      // Ignore fullscreen overlays
+      if (target.scrollHeight <= target.clientHeight + 28) return;
       if (target.closest("[role=dialog]")) return;
 
       const top = target.scrollTop;
+      const maxScroll = target.scrollHeight - target.clientHeight;
+      // Guard against iOS top/bottom rubber-band overscroll rebound
+      if (top < 0 || top >= maxScroll - 6) return;
+
       const prev = lastScrollTopRef.current.get(target) ?? top;
       const delta = top - prev;
       lastScrollTopRef.current.set(target, top);
 
-      if (top <= 28) {
+      if (top <= 32) {
+        accumDeltaRef.current = 0;
         setCollapsed(false);
-      } else if (delta > 8 && top > 56) {
+        return;
+      }
+
+      // Accumulate directional scroll so resting-finger micro-jitter never flickers
+      if ((delta > 0 && accumDeltaRef.current < 0) || (delta < 0 && accumDeltaRef.current > 0)) {
+        accumDeltaRef.current = 0;
+      }
+      accumDeltaRef.current += delta;
+
+      if (accumDeltaRef.current > 20 && top > 68) {
+        accumDeltaRef.current = 0;
         setCollapsed(true);
-      } else if (delta < -8) {
+      } else if (accumDeltaRef.current < -16) {
+        accumDeltaRef.current = 0;
         setCollapsed(false);
       }
     };
@@ -103,7 +143,7 @@ function MobileBottomDock({
     },
     {
       id: "add",
-      label: t("nav.create"),
+      label: t("nav.addShort"),
       icon: (active) => (
         <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? "2.3" : "1.9"} strokeLinecap="round">
           <circle cx="12" cy="12" r="9" />
@@ -124,30 +164,28 @@ function MobileBottomDock({
     },
   ];
 
-  const activeTabObj = tabs.find((t) => t.id === activeTab) ?? tabs[0];
+  const activeTabObj = tabs.find((item) => item.id === activeTab) ?? tabs[0];
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 md:hidden"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 grid items-end px-3 md:hidden"
       style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
     >
-      {/* Collapsed 3-Piece Bar (when scrolled down) */}
+      {/* Collapsed 3-Piece Bar (when scrolled down) — anchored in same bottom grid cell */}
       <div
-        className="flex items-center gap-2"
+        className="col-start-1 row-start-1 flex items-center gap-2 self-end will-change-[transform,opacity]"
         style={{
           opacity: collapsed ? 1 : 0,
-          transform: collapsed ? "translateY(0) scale(1)" : "translateY(14px) scale(0.96)",
-          maxHeight: collapsed ? 64 : 0,
-          overflow: "visible",
+          transform: collapsed ? "translate3d(0, 0, 0) scale(1)" : "translate3d(0, 14px, 0) scale(0.95)",
           pointerEvents: collapsed ? "auto" : "none",
-          transition: "opacity 320ms cubic-bezier(0.32, 0.72, 0, 1), transform 380ms cubic-bezier(0.32, 0.72, 0, 1), max-height 340ms cubic-bezier(0.32, 0.72, 0, 1)",
+          transition: "opacity 240ms cubic-bezier(0.32, 0.72, 0, 1), transform 320ms cubic-bezier(0.32, 0.72, 0, 1)",
         }}
         aria-hidden={!collapsed}
       >
         <button
           type="button"
           onClick={() => setCollapsed(false)}
-          aria-label="Show navigation bar"
+          aria-label={t("nav.showTabs")}
           className="oto-glass press relative grid size-[52px] shrink-0 place-items-center rounded-full text-[var(--tint-text)]"
         >
           {activeTabObj.icon(true)}
@@ -162,7 +200,7 @@ function MobileBottomDock({
         </button>
 
         {song ? (
-          <div className="oto-glass flex h-[52px] min-w-0 flex-1 items-center gap-2 rounded-full pl-2 pr-2.5">
+          <div className="oto-glass relative flex h-[52px] min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-full pl-2 pr-2.5">
             <button
               type="button"
               onClick={onOpenFullscreen}
@@ -182,7 +220,7 @@ function MobileBottomDock({
             <button
               type="button"
               onClick={onTogglePlay}
-              aria-label={playing ? "Pause" : "Play"}
+              aria-label={playing ? t("player.pause") : t("player.play")}
               className="press grid size-9 shrink-0 place-items-center rounded-full text-white"
             >
               {playing ? (
@@ -196,6 +234,7 @@ function MobileBottomDock({
                 </svg>
               )}
             </button>
+            <MiniProgressLine fallbackDuration={song.duration} />
           </div>
         ) : (
           <button
@@ -203,7 +242,7 @@ function MobileBottomDock({
             onClick={() => setCollapsed(false)}
             className="oto-glass flex h-[52px] flex-1 items-center justify-center rounded-full text-[13px] font-semibold text-white/80"
           >
-            Tap to show tabs
+            {t("nav.showTabs")}
           </button>
         )}
 
@@ -213,29 +252,27 @@ function MobileBottomDock({
             setCollapsed(false);
             onSelectTab("search");
           }}
-          aria-label="Search"
+          aria-label={t("nav.search")}
           className="oto-glass press grid size-[52px] shrink-0 place-items-center rounded-full text-white/90"
         >
           {tabs[3].icon(activeTab === "search")}
         </button>
       </div>
 
-      {/* Expanded Full Stack (at top / scrolling up) */}
+      {/* Expanded Full Stack (at top / scrolling up) — shares bottom grid cell */}
       <div
-        className="flex flex-col gap-2"
+        className="col-start-1 row-start-1 flex flex-col gap-2 self-end will-change-[transform,opacity]"
         style={{
           opacity: collapsed ? 0 : 1,
-          transform: collapsed ? "translateY(22px) scale(0.95)" : "translateY(0) scale(1)",
-          maxHeight: collapsed ? 0 : 140,
-          overflow: "visible",
+          transform: collapsed ? "translate3d(0, 20px, 0) scale(0.96)" : "translate3d(0, 0, 0) scale(1)",
           pointerEvents: collapsed ? "none" : "auto",
-          transition: "opacity 320ms cubic-bezier(0.32, 0.72, 0, 1), transform 380ms cubic-bezier(0.32, 0.72, 0, 1), max-height 360ms cubic-bezier(0.32, 0.72, 0, 1)",
+          transition: "opacity 240ms cubic-bezier(0.32, 0.72, 0, 1), transform 320ms cubic-bezier(0.32, 0.72, 0, 1)",
         }}
         aria-hidden={collapsed}
       >
         {/* Floating Mini-Player Pill */}
         {song && (
-          <div className="oto-glass pointer-events-auto flex h-[54px] items-center gap-2.5 rounded-full pl-2.5 pr-3">
+          <div className="oto-glass pointer-events-auto relative flex h-[54px] items-center gap-2.5 overflow-hidden rounded-full pl-2.5 pr-3">
             <button
               type="button"
               onClick={onOpenFullscreen}
@@ -265,7 +302,7 @@ function MobileBottomDock({
             <button
               type="button"
               onClick={onTogglePlay}
-              aria-label={playing ? "Pause" : "Play"}
+              aria-label={playing ? t("player.pause") : t("player.play")}
               className="press grid size-9 shrink-0 place-items-center rounded-full text-white hover:bg-white/10"
             >
               {playing ? (
@@ -283,13 +320,15 @@ function MobileBottomDock({
             <button
               type="button"
               onClick={onNext}
-              aria-label="Next"
+              aria-label={t("player.next")}
               className="press grid size-9 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/10"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M13 5v14l9-7-9-7zM2 5v14l9-7-9-7z" />
               </svg>
             </button>
+
+            <MiniProgressLine fallbackDuration={song.duration} />
           </div>
         )}
 

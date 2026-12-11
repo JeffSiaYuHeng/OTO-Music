@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState, useMemo } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 export type Language = "en" | "zh";
 
@@ -26,12 +26,17 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     "nav.songs": "Songs",
     "nav.tools": "Tools",
     "nav.addMusic": "Add Music",
+    "nav.addShort": "Add",
     "nav.settings": "Settings",
     "nav.account": "Account & Settings",
     "nav.newPlaylist": "New Playlist",
     "nav.playlistName": "Playlist name…",
     "nav.create": "Create",
     "nav.addDownloaded": "Add & Downloaded",
+    "nav.collapseSidebar": "Collapse sidebar ([)",
+    "nav.expandSidebar": "Expand sidebar ([)",
+    "nav.showTabs": "Tap to show tabs",
+    "nav.tracksCount": "{count} tracks",
 
     // Home
     "home.goodMorning": "Good morning",
@@ -53,37 +58,54 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     // Library & Track list
     "track.playAll": "Play",
     "track.shuffle": "Shuffle",
-    "track.sort": "Sort",
+    "track.sort": "Sort By",
+    "track.sortDefault": "Default",
     "track.sortTitle": "Title",
     "track.sortArtist": "Artist",
     "track.sortAlbum": "Album",
     "track.sortYear": "Year",
+    "track.sortDuration": "Duration",
     "track.sortRecent": "Recently Added",
+    "track.sortedBy": "Sorted by {label}",
+    "track.findIn": "Find in {title}",
     "track.playNext": "Play Next",
     "track.addToQueue": "Add to Queue",
-    "track.addToPlaylist": "Add to Playlist",
+    "track.addToPlaylist": "Add to Playlist…",
     "track.removeFromPlaylist": "Remove from Playlist",
+    "track.removeFromNamed": "Remove from “{name}”",
     "track.renamePlaylist": "Rename Playlist",
     "track.deletePlaylist": "Delete Playlist",
-    "track.deleteSong": "Delete Song",
-    "track.favorite": "Favorite",
+    "track.deleteSong": "Delete from Library",
+    "track.favorite": "Favourite",
     "track.unfavorite": "Favorited",
-    "track.edit": "Edit Details",
-    "track.empty": "No songs yet",
+    "track.undoFavorite": "Undo Favourite",
+    "track.enrich": "Enrich Metadata",
+    "track.edit": "Edit Song Info",
+    "track.empty": "No songs here yet.",
+    "track.noMatch": "No songs match “{query}”.",
+    "track.noOtherPlaylists": "No other playlists available",
     "track.songsTotal": "{count} songs",
     "track.songTotal": "1 song",
 
+    // Album / Artist grid
+    "group.albumsCount": "{count} albums",
+    "group.artistsCount": "{count} artists",
+    "group.noMatch": "Nothing matches that search.",
+
     // Search
-    "search.placeholder": "Artists, Songs, Lyrics, and more",
-    "search.scopeLibrary": "Your Library",
+    "search.placeholder": "Artists, Songs, Albums & More",
+    "search.scopeLibrary": "Library",
     "search.scopeOnline": "OTO Music",
-    "search.recent": "Recent Searches",
+    "search.recent": "Recently Searched",
+    "search.noRecents": "No Recent Searches",
     "search.clear": "Clear",
     "search.topResult": "Top Result",
+    "search.topResults": "Top Results",
     "search.noResults": "No results for “{query}”",
     "search.inLibrary": "In Library",
     "search.previewing": "Previewing",
     "search.prompt": "Search OTO Music to preview and download tracks.",
+    "search.libraryPrompt": "Search artists, songs, and albums in your library.",
     "search.moreActions": "More actions",
 
     // Download & Add
@@ -102,6 +124,14 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     "dl.alreadyInLibrary": "Already in your library",
     "dl.batchHint": "Enter to queue · duplicate check runs automatically",
     "dl.batchPlaceholder": "YouTube link, Spotify link, or “Artist - Title”…",
+    "dl.urlLabel": "YouTube URL, Spotify track/playlist URL, or “Artist - Title” (one per line)",
+    "dl.queuing": "Queuing…",
+    "dl.addToQueue": "Add to Queue",
+    "dl.dupeDetected": "Possible duplicate detected",
+    "dl.downloadAnyway": "Download anyway",
+    "dl.noMatches": "No matches found for “{query}”.",
+    "dl.noMatchesHint": "Try another keyword, or switch to Link / Batch to paste a direct YouTube or Spotify link.",
+    "dl.kpiCompleted": "Completed",
     "dl.statusAll": "All",
     "dl.statusActive": "Active",
     "dl.statusDone": "Done",
@@ -118,16 +148,28 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
 
     // Player
     "player.nowPlaying": "Now Playing",
+    "player.idlePrompt": "OTO Music · Pick a track to listen",
+    "player.collapseBar": "Minimize player",
+    "player.expandBar": "Expand player",
+    "player.mute": "Mute (M)",
+    "player.unmute": "Unmute (M)",
+    "player.volume": "Volume",
+    "player.prev": "Previous",
+    "player.next": "Next",
+    "player.play": "Play",
+    "player.pause": "Pause",
+    "player.shuffle": "Shuffle",
     "player.upNext": "Up Next",
     "player.lyrics": "Lyrics",
     "player.noLyrics": "No lyrics available",
     "player.sleepTimer": "Sleep Timer",
     "player.timerOff": "Off",
     "player.timerTrack": "End of track",
+    "player.timerTriggered": "Sleep timer paused playback",
     "player.min15": "15 minutes",
     "player.min30": "30 minutes",
     "player.min45": "45 minutes",
-    "player.hour1": "1 hour",
+    "player.hour1": "60 minutes",
     "player.devices": "Playback Output",
     "player.thisDevice": "This Device",
     "player.transferTo": "Transfer to {device}",
@@ -142,6 +184,16 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     "settings.languageDesc": "Choose your preferred display language for the application.",
     "settings.langEn": "English",
     "settings.langZh": "简体中文 (Chinese)",
+    "settings.shortcutsTitle": "Keyboard Shortcuts",
+    "settings.shortcutsDesc": "Quickly control playback and collapse panels on desktop.",
+    "settings.scPlayPause": "Play / Pause",
+    "settings.scSeek": "Seek ±5s",
+    "settings.scTrack": "Prev / Next track",
+    "settings.scMute": "Mute / Unmute",
+    "settings.scSearch": "Quick Search",
+    "settings.scSidebar": "Collapse / Expand Sidebar",
+    "settings.scLyricsQueue": "Lyrics / Queue",
+    "settings.scFullscreen": "Fullscreen Player",
     "settings.account": "Account",
     "settings.loginAndPassword": "My Login & Password",
     "settings.displayName": "Display name",
@@ -182,6 +234,12 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     "modal.deletePlaylistTitle": "Delete playlist",
     "modal.deletePlaylistMsg": "Delete playlist “{title}”? Your songs will remain in the library.",
     "modal.editSongTitle": "Edit song metadata",
+    "modal.fieldTitle": "Title",
+    "modal.fieldArtist": "Artist",
+    "modal.fieldAlbum": "Album",
+    "modal.fieldYear": "Year",
+    "modal.fieldTrack": "Track #",
+    "modal.fieldGenre": "Genre",
   },
   zh: {
     // Nav & Shell
@@ -196,12 +254,17 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     "nav.songs": "歌曲",
     "nav.tools": "工具",
     "nav.addMusic": "添加音乐",
+    "nav.addShort": "添加",
     "nav.settings": "设置",
     "nav.account": "设置与账户",
     "nav.newPlaylist": "新建歌单",
     "nav.playlistName": "歌单名称…",
     "nav.create": "创建",
     "nav.addDownloaded": "添加与下载",
+    "nav.collapseSidebar": "收起侧边栏 ([)",
+    "nav.expandSidebar": "展开侧边栏 ([)",
+    "nav.showTabs": "点击展开导航栏",
+    "nav.tracksCount": "{count} 首歌曲",
 
     // Home
     "home.goodMorning": "早上好",
@@ -223,37 +286,54 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     // Library & Track list
     "track.playAll": "播放",
     "track.shuffle": "随机播放",
-    "track.sort": "排序",
+    "track.sort": "排序方式",
+    "track.sortDefault": "默认顺序",
     "track.sortTitle": "歌曲名",
     "track.sortArtist": "艺人",
     "track.sortAlbum": "专辑",
     "track.sortYear": "发行年份",
+    "track.sortDuration": "时长",
     "track.sortRecent": "最近添加",
+    "track.sortedBy": "按{label}排序",
+    "track.findIn": "在“{title}”中查找",
     "track.playNext": "下一首播放",
     "track.addToQueue": "加入播放队列",
-    "track.addToPlaylist": "添加到歌单",
+    "track.addToPlaylist": "添加到歌单…",
     "track.removeFromPlaylist": "从歌单中移除",
+    "track.removeFromNamed": "从“{name}”中移除",
     "track.renamePlaylist": "重命名歌单",
     "track.deletePlaylist": "删除歌单",
-    "track.deleteSong": "删除歌曲",
+    "track.deleteSong": "从资料库删除",
     "track.favorite": "收藏",
     "track.unfavorite": "已收藏",
-    "track.edit": "编辑信息",
+    "track.undoFavorite": "取消收藏",
+    "track.enrich": "自动补全歌曲信息",
+    "track.edit": "编辑歌曲信息",
     "track.empty": "暂无歌曲",
+    "track.noMatch": "没有匹配“{query}”的歌曲",
+    "track.noOtherPlaylists": "暂无其他可用歌单",
     "track.songsTotal": "{count} 首歌曲",
     "track.songTotal": "1 首歌曲",
+
+    // Album / Artist grid
+    "group.albumsCount": "{count} 张专辑",
+    "group.artistsCount": "{count} 位艺人",
+    "group.noMatch": "没有找到匹配的内容",
 
     // Search
     "search.placeholder": "搜索艺人、歌曲、专辑…",
     "search.scopeLibrary": "资料库",
     "search.scopeOnline": "在线音乐",
     "search.recent": "最近搜索",
+    "search.noRecents": "暂无最近搜索",
     "search.clear": "清除",
     "search.topResult": "最佳匹配",
+    "search.topResults": "最佳匹配",
     "search.noResults": "未找到与“{query}”相关的内容",
     "search.inLibrary": "已在资料库",
     "search.previewing": "试听中",
     "search.prompt": "在在线音乐库中搜索歌曲，可直接试听或一键下载到本地资料库。",
+    "search.libraryPrompt": "在您的本地资料库中搜索艺人、歌曲或专辑。",
     "search.moreActions": "更多操作",
 
     // Download & Add
@@ -272,6 +352,14 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     "dl.alreadyInLibrary": "已在您的资料库中",
     "dl.batchHint": "按回车即可加入下载 · 自动进行重复检测",
     "dl.batchPlaceholder": "YouTube 链接、Spotify 链接或“歌手 - 歌名”…",
+    "dl.urlLabel": "支持 YouTube 链接、Spotify 单曲/歌单链接，或“歌手 - 歌名”（每行一条）",
+    "dl.queuing": "加入队列中…",
+    "dl.addToQueue": "加入下载队列",
+    "dl.dupeDetected": "检测到可能重复的歌曲",
+    "dl.downloadAnyway": "仍然下载",
+    "dl.noMatches": "未找到与“{query}”匹配的歌曲",
+    "dl.noMatchesHint": "请尝试更换关键词，或切换到“链接 / 批量”直接粘贴 YouTube / Spotify 链接。",
+    "dl.kpiCompleted": "已完成",
     "dl.statusAll": "全部",
     "dl.statusActive": "进行中",
     "dl.statusDone": "已完成",
@@ -288,16 +376,28 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
 
     // Player
     "player.nowPlaying": "正在播放",
+    "player.idlePrompt": "OTO Music · 选择一首歌曲开始聆听",
+    "player.collapseBar": "收起播放栏",
+    "player.expandBar": "展开播放栏",
+    "player.mute": "静音 (M)",
+    "player.unmute": "取消静音 (M)",
+    "player.volume": "音量",
+    "player.prev": "上一首",
+    "player.next": "下一首",
+    "player.play": "播放",
+    "player.pause": "暂停",
+    "player.shuffle": "随机播放",
     "player.upNext": "待播清单",
     "player.lyrics": "歌词",
     "player.noLyrics": "暂无歌词",
     "player.sleepTimer": "睡眠定时器",
     "player.timerOff": "关闭",
     "player.timerTrack": "当前歌曲播完后",
+    "player.timerTriggered": "睡眠定时器已暂停播放",
     "player.min15": "15 分钟",
     "player.min30": "30 分钟",
     "player.min45": "45 分钟",
-    "player.hour1": "1 小时",
+    "player.hour1": "60 分钟",
     "player.devices": "播放设备",
     "player.thisDevice": "本机",
     "player.transferTo": "接力到 {device}",
@@ -312,6 +412,16 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     "settings.languageDesc": "选择应用界面的显示语言（支持即时切换）。",
     "settings.langEn": "English",
     "settings.langZh": "简体中文",
+    "settings.shortcutsTitle": "桌面快捷键",
+    "settings.shortcutsDesc": "在电脑浏览器上快速控制音乐播放与侧边栏收缩。",
+    "settings.scPlayPause": "播放 / 暂停",
+    "settings.scSeek": "快退 / 快进 5 秒",
+    "settings.scTrack": "上一首 / 下一首",
+    "settings.scMute": "静音 / 取消静音",
+    "settings.scSearch": "快速打开搜索",
+    "settings.scSidebar": "收起 / 展开侧边栏",
+    "settings.scLyricsQueue": "切换歌词 / 待播清单",
+    "settings.scFullscreen": "切换全屏播放器",
     "settings.account": "账户管理",
     "settings.loginAndPassword": "登录凭证与密码",
     "settings.displayName": "显示名称",
@@ -352,6 +462,12 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     "modal.deletePlaylistTitle": "删除歌单",
     "modal.deletePlaylistMsg": "确定删除歌单“{title}”？歌单内的歌曲仍会保留在资料库中。",
     "modal.editSongTitle": "编辑歌曲信息",
+    "modal.fieldTitle": "歌曲名",
+    "modal.fieldArtist": "艺人",
+    "modal.fieldAlbum": "专辑",
+    "modal.fieldYear": "年份",
+    "modal.fieldTrack": "音轨号",
+    "modal.fieldGenre": "流派",
   },
 };
 
@@ -371,18 +487,14 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
         setLangState(saved);
         document.documentElement.lang = saved;
       } else {
-        // Default to zh if Chinese preferred by user or system
-        const navLang = navigator.language.toLowerCase();
-        const initial = navLang.startsWith("zh") ? "zh" : "zh"; // Defaulting to zh as requested
-        setLangState(initial);
-        document.documentElement.lang = initial;
+        document.documentElement.lang = "zh";
       }
     } catch {
       // ignore
     }
   }, []);
 
-  const setLang = (next: Language) => {
+  const setLang = useCallback((next: Language) => {
     setLangState(next);
     try {
       localStorage.setItem(STORAGE_KEY, next);
@@ -390,7 +502,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-  };
+  }, []);
 
   const t = useCallback((key: string, params?: Record<string, string | number>): string => {
     let str = DICTIONARY[lang]?.[key] ?? DICTIONARY.en?.[key] ?? key;
@@ -402,7 +514,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     return str;
   }, [lang]);
 
-  const value = useMemo(() => ({ lang, setLang, t }), [lang, t]);
+  const value = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

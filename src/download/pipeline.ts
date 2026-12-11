@@ -8,6 +8,7 @@ import { cleanYoutubeTitle, containsChinese, sanitizeFilename, splitArtistTitle 
 import { downloadTrack, detectInputType, type ProgressEvent } from './ytdlp';
 import { deriveFilename, writeTags } from './tagger';
 import { verifyDownload, type VerifyResult } from './verify';
+import { prewarmCoverThumbs } from '../library/thumbs';
 
 export interface PipelineResult {
   filename: string;
@@ -143,24 +144,25 @@ export async function runDownloadPipeline(
 
   await fs.mkdir(scope.songsDir, { recursive: true });
   const audioPath = safeJoin(scope.songsDir, `${baseName}.mp3`);
-  const audioBuf = await fs.readFile(source.filePath);
-  await fs.writeFile(audioPath, audioBuf);
+  await fs.copyFile(source.filePath, audioPath);
 
   let coverFinal: string | undefined;
+  const coverFilename = `${baseName}.jpg`;
   if (source.coverPath) {
-    const coverBuf = await fs.readFile(source.coverPath);
-    coverFinal = safeJoin(scope.songsDir, `${baseName}.jpg`);
-    await fs.writeFile(coverFinal, coverBuf);
+    coverFinal = safeJoin(scope.songsDir, coverFilename);
+    await fs.copyFile(source.coverPath, coverFinal);
   } else if (meta.coverUrl) {
     onProgress({ message: 'Downloading album cover…' });
     const tmpCover = path.join(CACHE_DIR, 'staging', `${sanitizeFilename(baseName)}-${Date.now()}.jpg`);
     await fs.mkdir(path.dirname(tmpCover), { recursive: true });
     if (await fetchCover(meta.coverUrl, tmpCover)) {
-      const coverBuf = await fs.readFile(tmpCover);
-      coverFinal = safeJoin(scope.songsDir, `${baseName}.jpg`);
-      await fs.writeFile(coverFinal, coverBuf);
+      coverFinal = safeJoin(scope.songsDir, coverFilename);
+      await fs.copyFile(tmpCover, coverFinal);
       await fs.unlink(tmpCover).catch(() => {});
     }
+  }
+  if (coverFinal) {
+    void prewarmCoverThumbs(coverFinal, scope.cacheDir, coverFilename);
   }
   await writeTags(audioPath, {
     title,

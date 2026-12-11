@@ -64,7 +64,7 @@ export function useActiveDevice() {
     let cancelled = false;
     const register = async () => {
       try {
-        await fetch(
+        const res = await fetch(
           '/api/player/devices',
           authed({
             id: deviceId,
@@ -72,7 +72,16 @@ export function useActiveDevice() {
             platform: getDevicePlatform(),
           }),
         );
-        if (!cancelled) setReady(true);
+        const payload = await res.json().catch(() => null);
+        const data = payload?.data;
+        if (!cancelled) {
+          setReady(true);
+          if (data && Array.isArray(data.devices)) {
+            setDevices(data.devices);
+            setActiveId(data.activeId ?? null);
+            return;
+          }
+        }
         await refresh();
       } catch {
         /* ignore */
@@ -95,7 +104,14 @@ export function useActiveDevice() {
   const transferTo = useCallback(
     async (id: string) => {
       try {
-        await fetch('/api/player/devices', authed({ id, action: 'transfer' }));
+        const res = await fetch('/api/player/devices', authed({ id, action: 'transfer' }));
+        const payload = await res.json().catch(() => null);
+        const data = payload?.data;
+        if (data && Array.isArray(data.devices)) {
+          setDevices(data.devices);
+          setActiveId(data.activeId ?? null);
+          return;
+        }
         await refresh();
       } catch {
         /* ignore */

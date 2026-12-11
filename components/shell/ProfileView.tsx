@@ -474,6 +474,31 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
               </button>
             </div>
           </div>
+
+          {/* Desktop Keyboard Shortcuts Reference */}
+          <div className="mt-4 hidden border-t border-[var(--sep)] pt-3.5 md:block">
+            <p className="t-caption font-semibold text-label-2">{t("settings.shortcutsTitle")}</p>
+            <p className="t-caption-2 mt-0.5 text-label-3">{t("settings.shortcutsDesc")}</p>
+            <div className="mt-2.5 grid grid-cols-2 gap-x-6 gap-y-1.5 lg:grid-cols-4">
+              {[
+                ["Space", t("settings.scPlayPause")],
+                ["← / →", t("settings.scSeek")],
+                ["Shift + ← / →", t("settings.scTrack")],
+                ["M", t("settings.scMute")],
+                ["/ · ⌘K", t("settings.scSearch")],
+                ["[", t("settings.scSidebar")],
+                ["L / Q", t("settings.scLyricsQueue")],
+                ["F", t("settings.scFullscreen")],
+              ].map(([keys, desc]) => (
+                <div key={keys} className="flex items-center justify-between gap-2 rounded-[var(--r-xs)] bg-surface-2 px-2.5 py-1.5">
+                  <span className="t-caption-2 truncate text-label-2">{desc}</span>
+                  <kbd className="shrink-0 rounded border border-white/15 bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-label">
+                    {keys}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
 
         {/* Admin Section: User Management & First-Time Invite Links */}

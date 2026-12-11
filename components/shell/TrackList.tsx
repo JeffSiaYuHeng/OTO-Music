@@ -37,13 +37,13 @@ interface TrackListProps {
   onToggleFavorite?: (song: Song) => void;
 }
 
-const SORT_OPTIONS: ReadonlyArray<readonly [SortKey, string]> = [
-  ["default", "Default"],
-  ["title", "Title"],
-  ["artist", "Artist"],
-  ["album", "Album"],
-  ["year", "Year"],
-  ["duration", "Duration"],
+const SORT_KEYS: ReadonlyArray<readonly [SortKey, string]> = [
+  ["default", "track.sortDefault"],
+  ["title", "track.sortTitle"],
+  ["artist", "track.sortArtist"],
+  ["album", "track.sortAlbum"],
+  ["year", "track.sortYear"],
+  ["duration", "track.sortDuration"],
 ];
 
 function fmtTotalDuration(songs: Song[]): string {
@@ -244,7 +244,11 @@ function TrackList({
   const isFavourites = playlist === "Favourite Songs";
   const ownerLine = subtitle ?? userName ?? "OTO Music";
   const durLabel = useMemo(() => fmtTotalDuration(visible), [visible]);
-  const metaLine = `${visible.length.toLocaleString()} ${visible.length === 1 ? t("track.songTotal") : t("track.songsTotal", { count: visible.length })}${durLabel ? ` · ${durLabel}` : ""}`;
+  const sortOptions = useMemo(
+    () => SORT_KEYS.map(([val, key]) => [val, t(key)] as const),
+    [t],
+  );
+  const metaLine = `${visible.length === 1 ? t("track.songTotal") : t("track.songsTotal", { count: visible.length.toLocaleString() })}${durLabel ? ` · ${durLabel}` : ""}`;
   const compactBarVisible = scrollTop > Math.max(84, heroH - 96);
 
   const handleBack = () => {
@@ -366,7 +370,7 @@ function TrackList({
                 <p className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/40">
                   {t("track.sort")}
                 </p>
-                {SORT_OPTIONS.map(([val, label]) => {
+                {sortOptions.map(([val, label]) => {
                   const selected = sort === val;
                   return (
                     <button
@@ -405,7 +409,7 @@ function TrackList({
                         }}
                         className="flex w-full items-center rounded-[11px] px-3 py-2 text-left text-[13.5px] text-white/85 hover:bg-white/10"
                       >
-                        Rename Playlist
+                        {t("track.renamePlaylist")}
                       </button>
                     )}
                     {onDeletePlaylist && (
@@ -418,7 +422,7 @@ function TrackList({
                         }}
                         className="flex w-full items-center rounded-[11px] px-3 py-2 text-left text-[13.5px] text-[var(--danger)] hover:bg-white/10"
                       >
-                        Delete Playlist
+                        {t("track.deletePlaylist")}
                       </button>
                     )}
                   </div>
@@ -462,7 +466,7 @@ function TrackList({
                   disabled={!renameDraft.trim()}
                   className="press h-10 rounded-full bg-white px-4 text-[13px] font-semibold text-black disabled:opacity-40"
                 >
-                  Save
+                  {t("common.save")}
                 </button>
                 <button
                   type="button"
@@ -472,7 +476,7 @@ function TrackList({
                   }}
                   className="press h-10 rounded-full bg-white/[0.1] px-3 text-[13px] text-white/80"
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
               </form>
             ) : (
@@ -491,7 +495,7 @@ function TrackList({
             </p>
             <p className="tabular mt-0.5 text-[13px] font-medium text-white/45">
               {metaLine}
-              {sort !== "default" ? ` · Sorted by ${SORT_OPTIONS.find(([k]) => k === sort)?.[1]}` : ""}
+              {sort !== "default" ? ` · ${t("track.sortedBy", { label: sortOptions.find(([k]) => k === sort)?.[1] ?? "" })}` : ""}
             </p>
 
             {/* Centered 3-piece Action Row: [Shuffle Circle] [Wide White Play Pill] [Sort Circle] */}
@@ -555,7 +559,7 @@ function TrackList({
                     aria-label="Sort order"
                     className="absolute right-0 top-[calc(100%+8px)] z-40 w-44 overflow-hidden rounded-[16px] border border-white/15 bg-[#1c1c1e] p-1 text-left text-white shadow-2xl"
                   >
-                    {SORT_OPTIONS.map(([val, label]) => {
+                    {sortOptions.map(([val, label]) => {
                       const selected = sort === val;
                       return (
                         <button
@@ -603,7 +607,7 @@ function TrackList({
                       setSearchOpen(false);
                     }
                   }}
-                  placeholder={`Find in ${heading}`}
+                  placeholder={t("track.findIn", { title: heading })}
                   style={{ outline: "none" }}
                   className="min-w-0 flex-1 bg-transparent text-[15px] text-white placeholder:text-white/40 [&::-webkit-search-cancel-button]:hidden"
                 />
@@ -634,8 +638,8 @@ function TrackList({
             <div className="px-6 py-20 text-center">
               <p className="text-[15px] text-white/45">
                 {songs.length === 0
-                  ? "No songs here yet."
-                  : `No songs match “${query.trim()}”.`}
+                  ? t("track.empty")
+                  : t("track.noMatch", { query: query.trim() })}
               </p>
             </div>
           ) : (
@@ -828,11 +832,11 @@ function TrackList({
                   onClick={() => setShowPlaylistPicker(false)}
                   className="flex w-full items-center gap-2 px-4 py-3 text-left text-[14px] font-medium text-[var(--tint-text)] active:bg-white/[0.06]"
                 >
-                  <span>← Back</span>
+                  <span>← {t("common.back")}</span>
                 </button>
                 {playlistNames.filter((pl) => pl !== playlist).length === 0 ? (
                   <p className="px-4 py-5 text-center text-[13.5px] text-white/45">
-                    No other playlists available
+                    {t("track.noOtherPlaylists")}
                   </p>
                 ) : (
                   playlistNames
@@ -858,7 +862,7 @@ function TrackList({
               <div className="divide-y divide-white/[0.08]">
                 {onToggleFavorite && (
                   <SheetItem
-                    label={favoriteIds?.has(menuSong.id) ? "Undo Favourite" : "Favourite"}
+                    label={favoriteIds?.has(menuSong.id) ? t("track.undoFavorite") : t("track.favorite")}
                     accent={favoriteIds?.has(menuSong.id) ? "text-[#ffd60a]" : undefined}
                     onClick={() => {
                       onToggleFavorite(menuSong);
@@ -868,7 +872,7 @@ function TrackList({
                 )}
                 {onPlayNext && (
                   <SheetItem
-                    label="Play Next"
+                    label={t("track.playNext")}
                     onClick={() => {
                       onPlayNext(menuSong);
                       setMenuSong(null);
@@ -877,7 +881,7 @@ function TrackList({
                 )}
                 {onAddToQueue && (
                   <SheetItem
-                    label="Add to Queue"
+                    label={t("track.addToQueue")}
                     onClick={() => {
                       onAddToQueue(menuSong);
                       setMenuSong(null);
@@ -886,13 +890,13 @@ function TrackList({
                 )}
                 {onAddToPlaylist && playlistNames.filter((pl) => pl !== playlist).length > 0 && (
                   <SheetItem
-                    label="Add to Playlist…"
+                    label={t("track.addToPlaylist")}
                     onClick={() => setShowPlaylistPicker(true)}
                   />
                 )}
                 {isCustomPlaylist && playlist && playlist !== "Favourite Songs" && onRemoveFromPlaylist && (
                   <SheetItem
-                    label={`Remove from “${playlist}”`}
+                    label={t("track.removeFromNamed", { name: playlist })}
                     onClick={() => {
                       onRemoveFromPlaylist(menuSong);
                       setMenuSong(null);
@@ -900,7 +904,7 @@ function TrackList({
                   />
                 )}
                 <SheetItem
-                  label="Enrich Metadata"
+                  label={t("track.enrich")}
                   onClick={() => {
                     const target = menuSong;
                     setMenuSong(null);
@@ -908,7 +912,7 @@ function TrackList({
                   }}
                 />
                 <SheetItem
-                  label="Edit Song Info"
+                  label={t("track.edit")}
                   onClick={() => {
                     const target = menuSong;
                     setMenuSong(null);
@@ -916,7 +920,7 @@ function TrackList({
                   }}
                 />
                 <SheetItem
-                  label="Delete from Library"
+                  label={t("track.deleteSong")}
                   danger
                   onClick={() => {
                     const target = menuSong;

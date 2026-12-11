@@ -69,6 +69,7 @@ export function EditModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { t } = useLanguage();
   const [title, setTitle] = useState(song.title);
   const [artist, setArtist] = useState(song.artist);
   const [album, setAlbum] = useState(song.album === 'Unknown Album' ? '' : song.album);
@@ -98,11 +99,11 @@ export function EditModal({
   }
 
   return (
-    <Modal title="Edit metadata" onClose={onClose}>
+    <Modal title={t("modal.editSongTitle")} onClose={onClose}>
       <div className="space-y-3">
-        <Field label="Title" value={title} onChange={setTitle} required invalid={!title.trim()} />
-        <Field label="Artist" value={artist} onChange={setArtist} required invalid={!artist.trim()} />
-        <Field label="Album" value={album} onChange={setAlbum} />
+        <Field label={t("modal.fieldTitle")} value={title} onChange={setTitle} required invalid={!title.trim()} />
+        <Field label={t("modal.fieldArtist")} value={artist} onChange={setArtist} required invalid={!artist.trim()} />
+        <Field label={t("modal.fieldAlbum")} value={album} onChange={setAlbum} />
         {error && (
           <p role="alert" className="t-caption text-[var(--danger)]">
             ✕ {error}
@@ -115,7 +116,7 @@ export function EditModal({
           aria-busy={busy}
           className="press t-body w-full rounded-[var(--r-md)] bg-accent py-2.5 font-semibold text-on-accent disabled:opacity-35"
         >
-          {busy ? '⟳ Saving…' : 'Save'}
+          {busy ? '⟳ …' : t("common.save")}
         </button>
       </div>
     </Modal>

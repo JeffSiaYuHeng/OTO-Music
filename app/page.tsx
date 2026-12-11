@@ -35,7 +35,12 @@ export default async function Page({
   // Never serialize library data into SSR HTML for unauthenticated visitors.
   if (!activeUser) {
     return (
-      <ProfileGate initialKey={typeof key === 'string' ? key : ''} initialInvite={typeof invite === 'string' ? invite : ''}>
+      <ProfileGate
+        initialKey={typeof key === 'string' ? key : ''}
+        initialInvite={typeof invite === 'string' ? invite : ''}
+        authRequired={authRequired}
+        initialSignedIn={false}
+      >
         <MusicApp
           initialSongs={[]}
           playlists={{}}
@@ -67,7 +72,12 @@ export default async function Page({
   }
 
   return (
-    <ProfileGate initialKey={typeof key === 'string' ? key : ''} initialInvite={typeof invite === 'string' ? invite : ''}>
+    <ProfileGate
+      initialKey={typeof key === 'string' ? key : ''}
+      initialInvite={typeof invite === 'string' ? invite : ''}
+      authRequired={authRequired}
+      initialSignedIn={true}
+    >
       <MusicApp
         initialSongs={songs}
         playlists={playlists}

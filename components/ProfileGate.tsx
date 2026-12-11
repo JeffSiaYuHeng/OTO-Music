@@ -33,13 +33,24 @@ function detectClientInfo(): { name: string; platform: string } {
 export default function ProfileGate({
   initialKey,
   initialInvite,
+  authRequired = true,
+  initialSignedIn,
   children,
 }: {
   initialKey?: string;
   initialInvite?: string;
+  authRequired?: boolean;
+  initialSignedIn?: boolean;
   children: React.ReactNode;
 }) {
-  const [state, setState] = useState<ProfileState | null>(null);
+  const [state, setState] = useState<ProfileState | null>(() => {
+    // Fast SSR path: server already validated the session cookie, so render the
+    // app immediately without a blocking client-side /api/profile waterfall.
+    if (initialSignedIn && !initialInvite && !initialKey) {
+      return { authRequired, signedIn: true, profile: null, user: null };
+    }
+    return null;
+  });
   const [inviteToken, setInviteToken] = useState(initialInvite ?? '');
   const [inviteInfo, setInviteInfo] = useState<InviteDetails | null>(null);
   const [inviteError, setInviteError] = useState('');
@@ -115,10 +126,23 @@ export default function ProfileGate({
           /* fall through to gate */
         }
       }
+      // If SSR already authenticated this request, defer the heartbeat /api/profile
+      // check until idle so initial paint, cover art, and audio are unblocked.
+      if (initialSignedIn) {
+        const timer = window.setTimeout(() => {
+          void load();
+        }, 2500);
+        return () => window.clearTimeout(timer);
+      }
       await load();
+      return undefined;
     };
-    void run();
-  }, [initialKey, inviteToken, load]);
+    let cleanup: (() => void) | undefined;
+    void run().then((fn) => {
+      cleanup = fn;
+    });
+    return () => cleanup?.();
+  }, [initialKey, initialSignedIn, inviteToken, load]);
 
   async function completeInvite(e: React.FormEvent) {
     e.preventDefault();

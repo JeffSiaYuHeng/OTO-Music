@@ -54,7 +54,9 @@ function GroupGrid({ songs, mode, onOpenGroup, onBack }: GroupGridProps) {
           className="t-subheadline w-full max-w-sm rounded-[var(--r-sm)] border border-[var(--sep)] bg-surface-2 px-3 py-1.5 outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
         />
         <p className="t-caption tabular mt-2 text-label-3">
-          {groups.length} {mode === 'albums' ? 'albums' : 'artists'}
+          {mode === 'albums'
+            ? t("group.albumsCount", { count: groups.length })
+            : t("group.artistsCount", { count: groups.length })}
         </p>
       </div>
 
@@ -91,7 +93,7 @@ function GroupGrid({ songs, mode, onOpenGroup, onBack }: GroupGridProps) {
         </ul>
 
         {groups.length === 0 && (
-          <p className="t-body py-12 text-center text-label-3">Nothing matches that search.</p>
+          <p className="t-body py-12 text-center text-label-3">{t("group.noMatch")}</p>
         )}
       </div>
     </div>

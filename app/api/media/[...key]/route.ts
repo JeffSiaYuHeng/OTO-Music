@@ -1,75 +1,22 @@
-import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { promisify } from 'node:util';
 import { NextResponse } from 'next/server';
 import { checkAuth } from '@/src/core/auth';
 import { getUserScope } from '@/src/core/users';
 import { safeJoin } from '@/src/core/path-guard';
+import { getOrCreateThumb } from '@/src/library/thumbs';
 import { mimeFor } from '@/src/storage/local';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const execFileAsync = promisify(execFile);
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const ALLOWED_WIDTHS = new Set([160, 320, 512]);
-const inFlightThumbs = new Map<string, Promise<string | null>>();
 
 function makeEtag(size: number, mtimeMs: number, suffix = ''): string {
   return `"${size.toString(36)}-${Math.floor(mtimeMs).toString(36)}${suffix}"`;
-}
-
-async function getOrCreateThumb(
-  srcPath: string,
-  cacheDir: string,
-  relKey: string,
-  mtimeMs: number,
-  width: number,
-  format: 'webp' | 'jpg' = 'webp',
-): Promise<string | null> {
-  const hash = crypto.createHash('sha1').update(`${relKey}|${Math.floor(mtimeMs)}`).digest('hex').slice(0, 20);
-  const dirKey = format === 'jpg' ? `${width}-jpg` : String(width);
-  const ext = format === 'jpg' ? 'jpg' : 'webp';
-  const quality = format === 'jpg' ? 88 : 80;
-  const thumbDir = path.join(cacheDir, 'thumbs', dirKey);
-  const thumbPath = path.join(thumbDir, `${hash}.${ext}`);
-
-  // Fast path: already cached on disk
-  try {
-    const st = await fsp.stat(thumbPath);
-    if (st.isFile() && st.size > 0) return thumbPath;
-  } catch {
-    // not generated yet
-  }
-
-  const inflightKey = thumbPath;
-  const existing = inFlightThumbs.get(inflightKey);
-  if (existing) return existing;
-
-  const task = (async () => {
-    try {
-      await fsp.mkdir(thumbDir, { recursive: true });
-      const tmpPath = `${thumbPath}.${process.pid}.${Date.now()}.tmp.${ext}`;
-      await execFileAsync(
-        'vipsthumbnail',
-        [srcPath, '-s', `${width}x${width}`, '-c', '-o', `${tmpPath}[Q=${quality}]`],
-        { timeout: 10_000 },
-      );
-      await fsp.rename(tmpPath, thumbPath);
-      return thumbPath;
-    } catch {
-      return null;
-    } finally {
-      inFlightThumbs.delete(inflightKey);
-    }
-  })();
-
-  inFlightThumbs.set(inflightKey, task);
-  return task;
 }
 
 export async function GET(
@@ -106,7 +53,7 @@ export async function GET(
     const thumbHeaders = new Headers({
       'content-type': reqFmt === 'jpg' ? 'image/jpeg' : 'image/webp',
       'etag': etag,
-      'cache-control': 'private, max-age=604800, stale-while-revalidate=86400',
+      'cache-control': 'private, max-age=2592000, stale-while-revalidate=604800',
       'vary': 'Cookie',
     });
 

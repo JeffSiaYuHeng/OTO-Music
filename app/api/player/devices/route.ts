@@ -29,7 +29,11 @@ export const POST = withAuth(async ({ req, user }) => {
     if (from !== body.id) {
       issue({ type: 'transfer', to: body.id, from, nowPlaying: getNowPlaying(user.id) }, user.id);
     }
-    return jsonOk({ transferredTo: device, activeId: getActiveDeviceId(user.id) });
+    return jsonOk({
+      transferredTo: device,
+      devices: listDevices(user.id),
+      activeId: getActiveDeviceId(user.id),
+    });
   }
 
   if (body.action === 'leave') {
@@ -45,5 +49,9 @@ export const POST = withAuth(async ({ req, user }) => {
     },
     user.id,
   );
-  return jsonOk({ device, activeId: getActiveDeviceId(user.id) });
+  return jsonOk({
+    device,
+    devices: listDevices(user.id),
+    activeId: getActiveDeviceId(user.id),
+  });
 });

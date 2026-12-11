@@ -266,7 +266,9 @@ function HomeView({
                     <img
                       src={thumbUrl(song.coverUrl, 160)}
                       alt=""
-                      loading="lazy" decoding="async"
+                      loading={idx < 5 ? "eager" : "lazy"}
+                      fetchPriority={idx < 3 ? "high" : "auto"}
+                      decoding="async"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   ) : (
@@ -306,7 +308,8 @@ function HomeView({
                     <img
                       src={thumbUrl(item.coverUrl, 320)}
                       alt=""
-                      loading="lazy" decoding="async"
+                      loading={idx < 4 ? "eager" : "lazy"}
+                      decoding="async"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   )}

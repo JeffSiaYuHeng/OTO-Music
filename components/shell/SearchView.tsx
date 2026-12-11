@@ -575,10 +575,10 @@ function SearchView({
               <div className="border-t border-white/[0.11]">
                 {resolvedRecents.length === 0 ? (
                   <div className="px-6 py-16 text-center">
-                    <p className="text-[15px] font-medium text-white/50">No Recent Searches</p>
+                    <p className="text-[15px] font-medium text-white/50">{t("search.noRecents")}</p>
                     <p className="mt-1.5 text-[13px] text-white/35">
                       {scope === "library"
-                        ? t("search.noResults", { query: trimmed })
+                        ? t("search.libraryPrompt")
                         : t("search.prompt")}
                     </p>
                   </div>
@@ -868,11 +868,11 @@ function SearchView({
                   onClick={() => setShowPlaylistPicker(false)}
                   className="flex w-full items-center gap-2 px-4 py-3 text-left text-[14px] font-medium text-[var(--tint-text)] active:bg-white/[0.06]"
                 >
-                  <span>← Back</span>
+                  <span>← {t("common.back")}</span>
                 </button>
                 {playlistNames.length === 0 ? (
                   <p className="px-4 py-5 text-center text-[13.5px] text-white/45">
-                    No custom playlists yet
+                    {t("track.noOtherPlaylists")}
                   </p>
                 ) : (
                   playlistNames.map((name) => (
@@ -895,7 +895,7 @@ function SearchView({
             ) : (
               <div className="divide-y divide-white/[0.08]">
                 <SheetAction
-                  label={favoriteIds.has(menuSong.id) ? "Undo Favourite" : "Favourite"}
+                  label={favoriteIds.has(menuSong.id) ? t("track.undoFavorite") : t("track.favorite")}
                   accent={favoriteIds.has(menuSong.id) ? "text-[#ffd60a]" : undefined}
                   onClick={() => {
                     onToggleFavorite(menuSong);
@@ -903,25 +903,25 @@ function SearchView({
                   }}
                 />
                 <SheetAction
-                  label="Play Next"
+                  label={t("track.playNext")}
                   onClick={() => {
                     onPlayNext(menuSong);
                     setMenuSong(null);
                   }}
                 />
                 <SheetAction
-                  label="Add to Queue"
+                  label={t("track.addToQueue")}
                   onClick={() => {
                     onAddToQueue(menuSong);
                     setMenuSong(null);
                   }}
                 />
                 <SheetAction
-                  label="Add to Playlist…"
+                  label={t("track.addToPlaylist")}
                   onClick={() => setShowPlaylistPicker(true)}
                 />
                 <SheetAction
-                  label="Edit Song Info"
+                  label={t("track.edit")}
                   onClick={() => {
                     const target = menuSong;
                     setMenuSong(null);
@@ -929,7 +929,7 @@ function SearchView({
                   }}
                 />
                 <SheetAction
-                  label="Delete from Library"
+                  label={t("track.deleteSong")}
                   danger
                   onClick={() => {
                     const target = menuSong;

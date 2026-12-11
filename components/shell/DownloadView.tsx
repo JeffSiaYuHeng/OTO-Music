@@ -479,9 +479,9 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
 
               {hasSearched && !searching && results.length === 0 && (
                 <div className="rounded-2xl border border-[var(--sep)] bg-surface px-6 py-10 text-center">
-                  <p className="t-subheadline text-label-2">No matches found for “{searchTerm}”.</p>
+                  <p className="t-subheadline text-label-2">{t("dl.noMatches", { query: searchTerm })}</p>
                   <p className="t-caption mt-1 text-label-3">
-                    Try another keyword, or switch to URL / Batch to paste a direct YouTube or Spotify link.
+                    {t("dl.noMatchesHint")}
                   </p>
                 </div>
               )}
@@ -493,7 +493,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
             <div className="mt-6 space-y-4">
               <div className="rounded-2xl border border-[var(--sep)] bg-surface p-5">
                 <label className="t-caption block font-medium text-label-2" htmlFor="oto-url-input">
-                  YouTube URL, Spotify track/playlist URL, or “Artist - Title” (one per line)
+                  {t("dl.urlLabel")}
                 </label>
                 <textarea
                   id="oto-url-input"
@@ -513,14 +513,14 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                     disabled={urlBusy || !rawQuery.trim()}
                     className="press rounded-full bg-[var(--tint)] px-5 py-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-40"
                   >
-                    {urlBusy ? "Queuing…" : "Add to Queue"}
+                    {urlBusy ? t("dl.queuing") : t("dl.addToQueue")}
                   </button>
                 </div>
               </div>
 
               {dupes && (
                 <div className="rounded-2xl border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] p-4">
-                  <p className="t-subheadline font-semibold text-[var(--warning)]">Possible duplicate detected</p>
+                  <p className="t-subheadline font-semibold text-[var(--warning)]">{t("dl.dupeDetected")}</p>
                   <ul className="t-caption mt-1.5 space-y-1 text-label-2">
                     {dupes.matches.map((m) => (
                       <li key={m.filename}>
@@ -534,14 +534,14 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                       onClick={() => void submitRaw(true)}
                       className="press rounded-full bg-[color-mix(in_srgb,var(--warning)_22%,transparent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--warning)]"
                     >
-                      Download anyway
+                      {t("dl.downloadAnyway")}
                     </button>
                     <button
                       type="button"
                       onClick={() => setDupes(null)}
                       className="press px-3 py-1.5 text-xs text-label-3"
                     >
-                      Cancel
+                      {t("common.cancel")}
                     </button>
                   </div>
                 </div>
@@ -555,23 +555,23 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
               {/* Summary KPI cards */}
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 <StatCard
-                  label="Downloading"
+                  label={t("dl.statusDownloading")}
                   value={counts.downloading}
                   accent={counts.downloading > 0 ? "text-[var(--tint-text)]" : "text-white"}
                   pulse={counts.downloading > 0}
                 />
                 <StatCard
-                  label="Queued"
+                  label={t("dl.statusQueued")}
                   value={counts.queued}
                   accent={counts.queued > 0 ? "text-[var(--info)]" : "text-white"}
                 />
                 <StatCard
-                  label="Completed"
+                  label={t("dl.kpiCompleted")}
                   value={counts.done}
                   accent={counts.done > 0 ? "text-[var(--success)]" : "text-white"}
                 />
                 <StatCard
-                  label="Failed"
+                  label={t("dl.statusFailed")}
                   value={counts.failed}
                   accent={counts.failed > 0 ? "text-[var(--danger)]" : "text-white"}
                 />
@@ -582,10 +582,10 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(
                     [
-                      ["all", `All (${counts.total})`],
-                      ["active", `Active (${counts.active})`],
-                      ["done", `Done (${counts.done})`],
-                      ["failed", `Failed (${counts.failed})`],
+                      ["all", `${t("dl.statusAll")} (${counts.total})`],
+                      ["active", `${t("dl.statusActive")} (${counts.active})`],
+                      ["done", `${t("dl.statusDone")} (${counts.done})`],
+                      ["failed", `${t("dl.statusFailed")} (${counts.failed})`],
                     ] as const
                   ).map(([id, label]) => (
                     <button
@@ -620,7 +620,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                       onClick={() => void clearDone()}
                       className="press rounded-full border border-white/[0.12] bg-white/[0.06] px-3 py-1.5 text-[12.5px] font-medium text-white/75 hover:bg-white/[0.12] hover:text-white"
                     >
-                      Clear finished
+                      {t("dl.clearFinished")}
                     </button>
                   )}
                 </div>

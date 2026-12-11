@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Song } from "../types";
 import { fmtTime, getAccessKey, thumbUrl } from "@/lib/client";
+import { useLanguage } from "@/lib/i18n";
 import { setPlaybackClock } from "@/lib/playback-clock";
 import { previewController } from "@/lib/preview-player";
 import type { DeviceInfo } from "@/lib/use-active-device";
@@ -71,20 +72,76 @@ export default function PlayBar({
   onPlayingChange,
   onTimeUpdate,
 }: PlayBarProps) {
+  const { t } = useLanguage();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const volumeWrapRef = useRef<HTMLDivElement | null>(null);
   const sleepWrapRef = useRef<HTMLDivElement | null>(null);
+  const preMuteVolumeRef = useRef(0.85);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.85);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [sleepOpen, setSleepOpen] = useState(false);
+  const [barCollapsed, setBarCollapsed] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
   const [scrubHover, setScrubHover] = useState(false);
   const scrubbingRef = useRef(false);
   const scrubTargetRef = useRef<number | null>(null);
   const scrubActive = scrubbing || scrubHover;
+
+  useEffect(() => {
+    try {
+      const savedVol = Number(window.localStorage.getItem("oto.volume"));
+      if (Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1) {
+        setVolume(savedVol);
+        if (savedVol > 0) preMuteVolumeRef.current = savedVol;
+        if (audioRef.current) audioRef.current.volume = savedVol;
+      }
+      if (window.localStorage.getItem("oto.playbarCollapsed") === "1") {
+        setBarCollapsed(true);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const applyVolume = (nextRaw: number) => {
+    const clamped = Math.min(1, Math.max(0, nextRaw));
+    if (clamped > 0.02) preMuteVolumeRef.current = clamped;
+    setVolume(clamped);
+    try {
+      window.localStorage.setItem("oto.volume", String(clamped));
+    } catch {
+      // ignore
+    }
+    if (!isActiveRef.current) {
+      sendControl("volume", { volume: clamped });
+      return;
+    }
+    if (audioRef.current) audioRef.current.volume = clamped;
+  };
+
+  const toggleMute = () => {
+    if (volume <= 0.005) {
+      applyVolume(preMuteVolumeRef.current > 0.02 ? preMuteVolumeRef.current : 0.85);
+    } else {
+      preMuteVolumeRef.current = volume;
+      applyVolume(0);
+    }
+  };
+
+  const toggleBarCollapsed = (next?: boolean) => {
+    setBarCollapsed((prev) => {
+      const val = typeof next === "boolean" ? next : !prev;
+      try {
+        window.localStorage.setItem("oto.playbarCollapsed", val ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return val;
+    });
+  };
 
   /**
    * Only the active device produces audio. A second tab (or a phone acting as a
@@ -561,31 +618,19 @@ export default function PlayBar({
     const onVolume = (event: Event) => {
       const target = (event as CustomEvent<number>).detail;
       if (!Number.isFinite(target)) return;
-      const clamped = Math.min(1, Math.max(0, target));
-      setVolume(clamped);
-
-      /**
-       * A remote cannot change the player's hardware volume, but it can change
-       * the software gain — which is what a user dragging the slider on their
-       * phone actually wants. Forward it over the command channel so the player
-       * applies it to its own audio element.
-       */
-      if (!isActiveRef.current) {
-        const key = getAccessKey();
-        void fetch('/api/player/control', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'content-type': 'application/json',
-            ...(key ? { 'x-oto-key': key } : {}),
-          },
-          body: JSON.stringify({ action: 'volume', volume: clamped }),
-        }).catch(() => {});
-        return;
-      }
-
-      const audio = audioRef.current;
-      if (audio) audio.volume = clamped;
+      applyVolume(target);
+    };
+    const onSeekBy = (event: Event) => {
+      const delta = (event as CustomEvent<number>).detail;
+      if (!Number.isFinite(delta)) return;
+      const basePos = isActiveRef.current && audioRef.current ? audioRef.current.currentTime : progress;
+      const maxDur = duration || song?.duration || 0;
+      const nextPos = maxDur > 0 ? Math.min(maxDur, Math.max(0, basePos + delta)) : Math.max(0, basePos + delta);
+      onSeek(new CustomEvent("oto:seek", { detail: nextPos }));
+    };
+    const onMute = () => toggleMute();
+    const onPreparePaused = () => {
+      pendingPlayRef.current = false;
     };
     const onToggle = () => toggle();
     const onPause = () => {
@@ -600,21 +645,27 @@ export default function PlayBar({
     };
     const onStep = (event: Event) => step((event as CustomEvent<number>).detail);
     window.addEventListener("oto:seek", onSeek);
+    window.addEventListener("oto:seek-by", onSeekBy);
     window.addEventListener("oto:remote-play-id", onRemotePlayId);
     window.addEventListener("oto:volume", onVolume);
+    window.addEventListener("oto:mute", onMute);
+    window.addEventListener("oto:prepare-paused", onPreparePaused);
     window.addEventListener("oto:toggle", onToggle);
     window.addEventListener("oto:pause", onPause);
     window.addEventListener("oto:step", onStep);
     return () => {
       window.removeEventListener("oto:seek", onSeek);
+      window.removeEventListener("oto:seek-by", onSeekBy);
       window.removeEventListener("oto:remote-play-id", onRemotePlayId);
       window.removeEventListener("oto:volume", onVolume);
+      window.removeEventListener("oto:mute", onMute);
+      window.removeEventListener("oto:prepare-paused", onPreparePaused);
       window.removeEventListener("oto:toggle", onToggle);
       window.removeEventListener("oto:pause", onPause);
       window.removeEventListener("oto:step", onStep);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, duration, currentIndex, queue.length, repeat, shuffle]);
+  }, [playing, progress, volume, duration, currentIndex, queue.length, repeat, shuffle]);
 
   /**
    * Lock-screen and headset controls.
@@ -721,6 +772,12 @@ export default function PlayBar({
   onIndexChangeRef.current = onIndexChange;
 
   function step(delta: number) {
+    // Apple Music / Spotify behavior: pressing Previous after 3.5s restarts the current song
+    const currentPos = isActiveRef.current && audioRef.current ? audioRef.current.currentTime : progress;
+    if (delta < 0 && song && currentPos > 3.5) {
+      commitSeek(0);
+      return;
+    }
     if (!isActiveRef.current) {
       sendControl(delta > 0 ? "next" : "previous");
       return;
@@ -785,11 +842,29 @@ export default function PlayBar({
 
   const pct = effectiveDuration ? Math.min(100, Math.max(0, (progress / effectiveDuration) * 100)) : 0;
 
+  // Preload upcoming track cover & metadata once current track has played past 5s
+  const nextTrack =
+    !shuffle && repeat !== "one" && currentIndex >= 0 && queue.length > 1
+      ? queue[(currentIndex + 1) % queue.length]
+      : undefined;
+  const shouldPreloadNext = Boolean(isPlayer && playing && nextTrack && nextTrack.id !== song?.id && progress > 5);
+
+  useEffect(() => {
+    if (!shouldPreloadNext || !nextTrack?.coverUrl) return;
+    const img = new Image();
+    img.src = thumbUrl(nextTrack.coverUrl, 320);
+  }, [shouldPreloadNext, nextTrack?.coverUrl]);
+
   return (
     <div
-      className="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center px-4"
+      className={`pointer-events-none absolute inset-x-0 bottom-4 z-40 flex px-4 ${
+        barCollapsed ? "justify-end" : "justify-center"
+      }`}
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
+      {shouldPreloadNext && nextTrack && (
+        <audio preload="metadata" src={nextTrack.src} muted aria-hidden className="hidden" />
+      )}
       <audio
         ref={audioRef}
         // iOS will not begin playback promptly without preloading, and it drops
@@ -855,7 +930,63 @@ export default function PlayBar({
         }}
       />
 
-      <div className="oto-glass pointer-events-auto hidden md:flex h-[60px] w-full max-w-[740px] items-center gap-3 rounded-full pl-4 pr-3">
+      {barCollapsed ? (
+        <div className="oto-glass pointer-events-auto relative hidden md:flex h-[52px] max-w-[290px] items-center gap-2 overflow-hidden rounded-full pl-2 pr-2.5 shadow-2xl">
+          <button
+            type="button"
+            onClick={song ? onOpenFullscreen : () => toggleBarCollapsed(false)}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          >
+            {song?.coverUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={thumbUrl(song.coverUrl, 160)} alt="" className="size-8 shrink-0 rounded-full object-cover" />
+            ) : (
+              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10 text-xs text-[var(--tint-text)]">♪</span>
+            )}
+            <div className="min-w-0 flex-1 pr-1">
+              <p className="truncate text-[12.5px] font-semibold leading-tight text-white">
+                {song ? song.title : "OTO Music"}
+              </p>
+              {song && <p className="truncate text-[10.5px] leading-tight text-white/60">{song.artist}</p>}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={toggle}
+            disabled={queue.length === 0}
+            aria-label={playing ? t("player.pause") : t("player.play")}
+            className="press grid size-8 shrink-0 place-items-center rounded-full text-white hover:bg-white/12 disabled:opacity-35"
+          >
+            {playing ? (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
+                <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
+              </svg>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="7 4 20 12 7 20 7 4" />
+              </svg>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleBarCollapsed(false)}
+            aria-label={t("player.expandBar")}
+            title={t("player.expandBar")}
+            className="press grid size-7 shrink-0 place-items-center rounded-full text-white/75 hover:bg-white/12 hover:text-white"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+          </button>
+          {song && pct > 0 && (
+            <span aria-hidden className="pointer-events-none absolute inset-x-4 bottom-[2px] h-[2px] overflow-hidden rounded-full bg-white/15">
+              <span className="block h-full rounded-full bg-white/90" style={{ width: `${pct}%` }} />
+            </span>
+          )}
+        </div>
+      ) : (
+      <div className="oto-glass pointer-events-auto hidden md:flex h-[60px] w-full max-w-[760px] items-center gap-3 rounded-full pl-4 pr-2.5">
         <div className="flex shrink-0 items-center gap-1">
           <button
             onClick={onToggleShuffle}
@@ -1071,20 +1202,47 @@ export default function PlayBar({
         ) : (
           <div className="flex min-w-0 flex-1 items-center justify-center gap-2 text-white/45">
             <span className="text-base text-[var(--tint-text)]">♪</span>
-            <span className="truncate text-xs font-medium">OTO Music · Pick a track to listen</span>
+            <span className="truncate text-xs font-medium">{t("player.idlePrompt")}</span>
           </div>
         )}
 
-        <div ref={volumeWrapRef} className="flex shrink-0 items-center gap-1">
+        <div
+          ref={volumeWrapRef}
+          onWheel={(e) => {
+            e.preventDefault();
+            const stepDelta = e.deltaY < 0 ? 0.05 : -0.05;
+            applyVolume(volume + stepDelta);
+          }}
+          className="flex shrink-0 items-center gap-1"
+        >
           {volumeOpen ? (
             <div
-              className="flex items-center gap-2.5 rounded-full border border-white/18 bg-white/[0.09] px-3 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-200"
+              className="flex items-center gap-2 rounded-full border border-white/18 bg-white/[0.09] px-2.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-200"
               style={{ animation: "oto-view-in 180ms var(--ease-enter) both" }}
             >
+              <button
+                type="button"
+                onClick={toggleMute}
+                title={volume <= 0.005 ? t("player.unmute") : t("player.mute")}
+                aria-label={volume <= 0.005 ? t("player.unmute") : t("player.mute")}
+                className="press text-white/90 hover:text-white"
+              >
+                {volume <= 0.005 ? (
+                  <svg className="size-4 text-[var(--danger)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                    <line x1="23" y1="9" x2="17" y2="15" />
+                    <line x1="17" y1="9" x2="23" y2="15" />
+                  </svg>
+                ) : (
+                  <svg className="size-4" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
+                  </svg>
+                )}
+              </button>
               <div
                 role="slider"
                 tabIndex={0}
-                aria-label="Volume"
+                aria-label={t("player.volume")}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(volume * 100)}
@@ -1092,15 +1250,13 @@ export default function PlayBar({
                   e.currentTarget.setPointerCapture(e.pointerId);
                   const rect = e.currentTarget.getBoundingClientRect();
                   const next = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-                  setVolume(next);
-                  if (audioRef.current) audioRef.current.volume = next;
+                  applyVolume(next);
                 }}
                 onPointerMove={(e) => {
                   if (e.buttons !== 1) return;
                   const rect = e.currentTarget.getBoundingClientRect();
                   const next = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-                  setVolume(next);
-                  if (audioRef.current) audioRef.current.volume = next;
+                  applyVolume(next);
                 }}
                 className="h-[6px] w-20 cursor-pointer overflow-hidden rounded-full bg-white/25"
               >
@@ -1109,11 +1265,9 @@ export default function PlayBar({
               <button
                 onClick={() => setVolumeOpen(false)}
                 aria-label="Close volume slider"
-                className="press text-white/95 hover:text-white"
+                className="press grid size-5 place-items-center rounded-full text-xs text-white/75 hover:bg-white/10 hover:text-white"
               >
-                <svg className="size-4" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
-                </svg>
+                ✕
               </button>
             </div>
           ) : (
@@ -1154,15 +1308,15 @@ export default function PlayBar({
                     }}
                   >
                     <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/45">
-                      Sleep Timer
+                      {t("player.sleepTimer")}
                     </p>
                     {[
-                      { label: "Off", active: sleepTimer.mode === "off", run: () => onSetSleepTimer({ mode: "off" }) },
-                      { label: "End of track", active: sleepTimer.mode === "track", run: () => onSetSleepTimer({ mode: "track" }) },
-                      { label: "15 minutes", active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 15 * 60_000 }) },
-                      { label: "30 minutes", active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 30 * 60_000 }) },
-                      { label: "45 minutes", active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 45 * 60_000 }) },
-                      { label: "60 minutes", active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 60 * 60_000 }) },
+                      { label: t("player.timerOff"), active: sleepTimer.mode === "off", run: () => onSetSleepTimer({ mode: "off" }) },
+                      { label: t("player.timerTrack"), active: sleepTimer.mode === "track", run: () => onSetSleepTimer({ mode: "track" }) },
+                      { label: t("player.min15"), active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 15 * 60_000 }) },
+                      { label: t("player.min30"), active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 30 * 60_000 }) },
+                      { label: t("player.min45"), active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 45 * 60_000 }) },
+                      { label: t("player.hour1"), active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 60 * 60_000 }) },
                     ].map((opt) => (
                       <button
                         key={opt.label}
@@ -1220,19 +1374,46 @@ export default function PlayBar({
 
               <button
                 onClick={() => setVolumeOpen(true)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  toggleMute();
+                }}
                 aria-expanded={volumeOpen}
-                aria-label="Volume"
-                title="Volume"
-                className="press grid size-8 place-items-center rounded-full text-white/85 transition-colors hover:bg-white/10 hover:text-white"
+                aria-label={t("player.volume")}
+                title={`${t("player.volume")} (${Math.round(volume * 100)}%)`}
+                className={`press grid size-8 place-items-center rounded-full transition-colors hover:bg-white/10 ${
+                  volume <= 0.005 ? "text-[var(--danger)]" : "text-white/85 hover:text-white"
+                }`}
               >
-                <svg className="size-4" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
+                {volume <= 0.005 ? (
+                  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                    <line x1="23" y1="9" x2="17" y2="15" />
+                    <line x1="17" y1="9" x2="23" y2="15" />
+                  </svg>
+                ) : (
+                  <svg className="size-4" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
+                  </svg>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => toggleBarCollapsed(true)}
+                aria-label={t("player.collapseBar")}
+                title={t("player.collapseBar")}
+                className="press grid size-7 place-items-center rounded-full text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="9 18 15 12 9 6" />
                 </svg>
               </button>
             </>
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }
