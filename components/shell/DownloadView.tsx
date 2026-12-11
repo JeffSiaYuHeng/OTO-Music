@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { api, fmtTime } from "@/lib/client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, fmtTime, getAccessKey } from "@/lib/client";
 import { useToast } from "../Toast";
-import UploadPanel from "../UploadPanel";
 import type { DownloadTask } from "../types";
 
 interface SearchResult {
@@ -31,25 +30,79 @@ interface DownloadViewProps {
   onLibraryChanged: () => void;
 }
 
-const STATUS_STYLE: Record<string, { glyph: string; cls: string }> = {
-  done: { glyph: "✓", cls: "text-[var(--success)]" },
-  error: { glyph: "✕", cls: "text-[var(--danger)]" },
-  cancelled: { glyph: "—", cls: "text-label-3" },
-  queued: { glyph: "…", cls: "text-[var(--info)]" },
-  downloading: { glyph: "↓", cls: "text-[var(--tint-text)]" },
-  tagging: { glyph: "⟳", cls: "text-[var(--info)]" },
-  running: { glyph: "↓", cls: "text-[var(--tint-text)]" },
+type Mode = "search" | "url" | "status";
+type StatusFilter = "all" | "active" | "done" | "failed";
+
+const ACTIVE_STATUSES = new Set<DownloadTask["status"]>(["queued", "running", "downloading", "tagging"]);
+
+const STATUS_META: Record<
+  DownloadTask["status"],
+  { label: string; badgeCls: string; dotCls: string; active?: boolean }
+> = {
+  queued: {
+    label: "Queued",
+    badgeCls: "bg-white/[0.08] text-white/75 border-white/[0.12]",
+    dotCls: "bg-white/60",
+    active: true,
+  },
+  running: {
+    label: "Preparing",
+    badgeCls: "bg-[color-mix(in_srgb,var(--info)_18%,transparent)] text-[var(--info)] border-[color-mix(in_srgb,var(--info)_35%,transparent)]",
+    dotCls: "bg-[var(--info)] animate-pulse",
+    active: true,
+  },
+  downloading: {
+    label: "Downloading",
+    badgeCls: "bg-[color-mix(in_srgb,var(--tint)_20%,transparent)] text-[var(--tint-text)] border-[color-mix(in_srgb,var(--tint)_35%,transparent)]",
+    dotCls: "bg-[var(--tint)] animate-pulse",
+    active: true,
+  },
+  tagging: {
+    label: "Tagging",
+    badgeCls: "bg-[color-mix(in_srgb,var(--info)_18%,transparent)] text-[var(--info)] border-[color-mix(in_srgb,var(--info)_35%,transparent)]",
+    dotCls: "bg-[var(--info)] animate-pulse",
+    active: true,
+  },
+  done: {
+    label: "Done",
+    badgeCls: "bg-[color-mix(in_srgb,var(--success)_16%,transparent)] text-[var(--success)] border-[color-mix(in_srgb,var(--success)_32%,transparent)]",
+    dotCls: "bg-[var(--success)]",
+  },
+  error: {
+    label: "Failed",
+    badgeCls: "bg-[color-mix(in_srgb,var(--danger)_16%,transparent)] text-[var(--danger)] border-[color-mix(in_srgb,var(--danger)_32%,transparent)]",
+    dotCls: "bg-[var(--danger)]",
+  },
+  cancelled: {
+    label: "Cancelled",
+    badgeCls: "bg-white/[0.06] text-white/45 border-white/[0.10]",
+    dotCls: "bg-white/35",
+  },
 };
+
+function fmtRelative(ts: number): string {
+  if (!ts) return "";
+  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (diffSec < 10) return "just now";
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const min = Math.floor(diffSec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  return `${Math.floor(hr / 24)}d ago`;
+}
 
 export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }: DownloadViewProps) {
   const toast = useToast();
-  const [mode, setMode] = useState<"search" | "url" | "upload">("search");
+  const [mode, setMode] = useState<Mode>("search");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [queuedIds, setQueuedIds] = useState<Record<string, boolean>>({});
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [busyTaskIds, setBusyTaskIds] = useState<Record<string, boolean>>({});
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Batch / URL mode state
@@ -58,10 +111,57 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   const [dupes, setDupes] = useState<{ query: string; matches: DuplicateMatch[] } | null>(null);
 
   useEffect(() => {
+    onRefreshTasks();
     return () => {
       previewAudioRef.current?.pause();
     };
-  }, []);
+  }, [onRefreshTasks]);
+
+  useEffect(() => {
+    if (mode === "status") {
+      onRefreshTasks();
+    }
+  }, [mode, onRefreshTasks]);
+
+  const counts = useMemo(() => {
+    let active = 0;
+    let queued = 0;
+    let downloading = 0;
+    let done = 0;
+    let failed = 0;
+    let finished = 0;
+    for (const t of tasks) {
+      if (t.status === "queued") {
+        queued += 1;
+        active += 1;
+      } else if (t.status === "downloading" || t.status === "running" || t.status === "tagging") {
+        downloading += 1;
+        active += 1;
+      } else if (t.status === "done") {
+        done += 1;
+        finished += 1;
+      } else if (t.status === "error") {
+        failed += 1;
+        finished += 1;
+      } else if (t.status === "cancelled") {
+        finished += 1;
+      }
+    }
+    return { active, queued, downloading, done, failed, finished, total: tasks.length };
+  }, [tasks]);
+
+  const filteredTasks = useMemo(() => {
+    const ordered = [...tasks].sort((a, b) => {
+      const aActive = ACTIVE_STATUSES.has(a.status) ? 0 : 1;
+      const bActive = ACTIVE_STATUSES.has(b.status) ? 0 : 1;
+      if (aActive !== bActive) return aActive - bActive;
+      return (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt);
+    });
+    if (statusFilter === "active") return ordered.filter((t) => ACTIVE_STATUSES.has(t.status));
+    if (statusFilter === "done") return ordered.filter((t) => t.status === "done");
+    if (statusFilter === "failed") return ordered.filter((t) => t.status === "error" || t.status === "cancelled");
+    return ordered;
+  }, [tasks, statusFilter]);
 
   async function runSearch(overrideQuery?: string) {
     const q = (overrideQuery ?? searchTerm).trim();
@@ -69,7 +169,11 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
     setSearching(true);
     setHasSearched(true);
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+      const key = getAccessKey();
+      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, {
+        credentials: "same-origin",
+        headers: key ? { "x-oto-key": key } : undefined,
+      });
       const data = (await res.json()) as { results?: SearchResult[] };
       setResults(data.results || []);
     } catch {
@@ -102,7 +206,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
     try {
       const result = await api<{ duplicates: Record<string, DuplicateMatch[]>; task: DownloadTask | null }>(
         "/api/download",
-        { method: "POST", body: JSON.stringify({ query: item.query, force }) },
+        { method: "POST", body: JSON.stringify({ query: item.query, duration: item.duration || undefined, force }) },
       );
       if (Object.keys(result.duplicates || {}).length > 0 && !force) {
         toast(`Already in library: ${item.title}`, "warning");
@@ -134,10 +238,48 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
       setRawQuery("");
       toast("Download queued", "success");
       onRefreshTasks();
+      setMode("status");
     } catch (error) {
       toast(error instanceof Error ? error.message : "Download failed", "error");
     } finally {
       setUrlBusy(false);
+    }
+  }
+
+  async function cancelTask(taskId: string) {
+    setBusyTaskIds((p) => ({ ...p, [taskId]: true }));
+    try {
+      await api(`/api/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" });
+      toast("Download cancelled", "info");
+      onRefreshTasks();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not cancel task", "error");
+    } finally {
+      setBusyTaskIds((p) => {
+        const next = { ...p };
+        delete next[taskId];
+        return next;
+      });
+    }
+  }
+
+  async function retryTask(task: DownloadTask) {
+    setBusyTaskIds((p) => ({ ...p, [task.id]: true }));
+    try {
+      await api("/api/download", {
+        method: "POST",
+        body: JSON.stringify({ query: task.query, force: true }),
+      });
+      toast(`Re-queued: ${task.query}`, "success");
+      onRefreshTasks();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Retry failed", "error");
+    } finally {
+      setBusyTaskIds((p) => {
+        const next = { ...p };
+        delete next[task.id];
+        return next;
+      });
     }
   }
 
@@ -151,326 +293,500 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   }
 
   return (
-    <section className="view-enter flex min-w-0 flex-1 flex-col overflow-hidden" aria-label="Add Music">
+    <section className="view-enter flex min-w-0 flex-1 flex-col overflow-hidden bg-base" aria-label="Add Music">
       <div
         className="no-scrollbar md:scrollbar-thin flex-1 overflow-y-auto overflow-x-hidden px-4 pb-36 md:px-9 md:pb-28"
         style={{ paddingTop: "max(var(--space-6), env(safe-area-inset-top))" }}
       >
-        {/* Header + Segmented Switcher */}
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="t-title-large font-bold tracking-tight text-label">Add Music</h1>
-            <p className="t-footnote mt-1 max-w-md text-label-3">
-              Search with 30s preview, paste a URL, or upload.
-            </p>
-          </div>
+        <div className="mx-auto w-full max-w-[920px]">
+          {/* Header + 3-Tab Switcher (Search · URL · Status) */}
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="t-title-large font-bold tracking-tight text-label">Add Music</h1>
+              <p className="t-footnote mt-1 max-w-md text-label-3">
+                Search with 30s preview, paste a URL, or track download status.
+              </p>
+            </div>
 
-          {/*
-            Three labels of very different length in a fixed 3-column grid made
-            "Search & Download" wrap and squeeze the others. The short label is
-            shown on phones, the full one from md up.
-          */}
-          <div
-            className="grid w-full grid-cols-3 gap-1 rounded-full border border-[var(--sep-glass)] bg-surface p-1 md:inline-flex md:w-auto"
-            role="tablist"
-          >
-            {(
-              [
-                ["search", "Search", "Search & Download"],
-                ["url", "URL", "URL / Batch"],
-                ["upload", "Upload", "Upload"],
-              ] as const
-            ).map(([id, short, full]) => (
-              <button
-                key={id}
-                role="tab"
-                aria-selected={mode === id}
-                onClick={() => setMode(id)}
-                className={`press whitespace-nowrap rounded-full px-2 py-1.5 text-[13px] font-semibold transition-colors md:px-3.5 md:text-xs ${
-                  mode === id ? "bg-[var(--tint)] text-white" : "text-label-2 hover:text-label"
-                }`}
-              >
-                <span className="md:hidden">{short}</span>
-                <span className="hidden md:inline">{full}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Mode 1: Visual Search & 1-Click Download */}
-        {mode === "search" && (
-          <div className="mt-6 space-y-5">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void runSearch();
-              }}
-              className="flex items-center gap-2.5"
+            <div
+              className="grid w-full grid-cols-3 gap-1 rounded-full border border-[var(--sep-glass)] bg-surface p-1 md:inline-flex md:w-auto"
+              role="tablist"
             >
-              <div className="relative flex-1">
-                <svg
-                  className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-label-3"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                >
-                  <circle cx="11" cy="11" r="7" />
-                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                </svg>
-                <input
-                  type="search"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Song, artist, or album…"
-                  className="t-subheadline h-11 w-full rounded-full border border-[var(--sep-glass)] bg-surface pl-11 pr-4 text-label outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={searching || !searchTerm.trim()}
-                className="press h-11 shrink-0 rounded-full bg-[var(--tint)] px-6 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
-              >
-                {searching ? "Searching…" : "Search"}
-              </button>
-            </form>
-
-            {searching && (
-              <div className="space-y-2.5">
-                {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className="h-[68px] animate-pulse rounded-2xl bg-surface" />
-                ))}
-              </div>
-            )}
-
-            {!searching && results.length > 0 && (
-              <ul className="cascade space-y-2" role="list">
-                {results.map((item, idx) => {
-                  const isPreviewing = previewId === item.id;
-                  const isQueued = Boolean(queuedIds[item.id]);
-                  return (
-                    <li
-                      key={item.id}
-                      style={{ ["--i" as string]: Math.min(idx, 12) }}
-                      className="flex items-center gap-3.5 rounded-2xl border border-[var(--sep)] bg-surface/80 p-2.5 transition-colors hover:bg-surface"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => togglePreview(item)}
-                        disabled={!item.previewUrl}
-                        aria-label={isPreviewing ? `Stop preview ${item.title}` : `Preview ${item.title}`}
-                        className="press group relative size-13 shrink-0 overflow-hidden rounded-[10px] bg-surface-2"
+              {(
+                [
+                  ["search", "Search", "Search & Download"],
+                  ["url", "URL", "URL / Batch"],
+                  ["status", "Status", "Download Status"],
+                ] as const
+              ).map(([id, short, full]) => {
+                const isStatus = id === "status";
+                const showBadge = isStatus && (counts.active > 0 || counts.failed > 0 || counts.total > 0);
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === id}
+                    onClick={() => setMode(id)}
+                    className={`press inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[13px] font-semibold transition-colors md:px-3.5 md:text-xs ${
+                      mode === id ? "bg-[var(--tint)] text-white" : "text-label-2 hover:text-label"
+                    }`}
+                  >
+                    <span className="md:hidden">{short}</span>
+                    <span className="hidden md:inline">{full}</span>
+                    {showBadge && (
+                      <span
+                        className={`inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular ${
+                          mode === id
+                            ? "bg-white/25 text-white"
+                            : counts.active > 0
+                              ? "bg-[var(--tint)] text-white"
+                              : counts.failed > 0
+                                ? "bg-[var(--danger)] text-white"
+                                : "bg-white/15 text-white/80"
+                        }`}
                       >
-                        {item.coverUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={item.coverUrl} alt="" className="h-full w-full object-cover" />
-                        ) : (
-                          <span className="grid h-full w-full place-items-center text-label-3">♪</span>
-                        )}
-                        {item.previewUrl && (
-                          <span
-                            className={`absolute inset-0 grid place-items-center bg-black/50 text-xs text-white transition-opacity ${
-                              isPreviewing ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-                            }`}
-                          >
-                            {isPreviewing ? "❚❚" : "▶"}
-                          </span>
-                        )}
-                      </button>
-
-                      <div className="min-w-0 flex-1">
-                        <p className="t-subheadline truncate font-semibold text-label">{item.title}</p>
-                        <p className="t-caption truncate text-label-2">
-                          {item.artist}
-                          {item.album ? ` · ${item.album}` : ""}
-                          {item.year ? ` (${item.year})` : ""}
-                        </p>
-                      </div>
-
-                      <span className="t-caption tabular hidden shrink-0 text-label-3 sm:inline">
-                        {item.duration ? fmtTime(item.duration) : ""}
+                        {counts.active > 0 ? counts.active : counts.total}
                       </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-                      {item.inLibrary ? (
-                        <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--success)_18%,transparent)] px-3 py-1.5 text-xs font-semibold text-[var(--success)]">
-                          In Library ✓
-                        </span>
-                      ) : isQueued ? (
-                        <span className="shrink-0 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-label-2">
-                          Queued…
-                        </span>
-                      ) : (
+          {/* Mode 1: Visual Search & 1-Click Download */}
+          {mode === "search" && (
+            <div className="mt-6 space-y-5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runSearch();
+                }}
+                className="flex items-center gap-2.5"
+              >
+                <div className="relative flex-1">
+                  <svg
+                    className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-label-3"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  >
+                    <circle cx="11" cy="11" r="7" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                  <input
+                    type="search"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder="Song, artist, or album…"
+                    className="t-subheadline h-11 w-full rounded-full border border-[var(--sep-glass)] bg-surface pl-11 pr-4 text-label outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={searching || !searchTerm.trim()}
+                  className="press h-11 shrink-0 rounded-full bg-[var(--tint)] px-6 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
+                >
+                  {searching ? "Searching…" : "Search"}
+                </button>
+              </form>
+
+              {counts.active > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setMode("status")}
+                  className="press flex w-full items-center justify-between rounded-2xl border border-white/[0.12] bg-surface px-4 py-3 text-left transition-colors hover:bg-surface-2"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="size-2 shrink-0 animate-pulse rounded-full bg-[var(--tint)]" />
+                    <span className="truncate text-[13.5px] font-medium text-white">
+                      {counts.active} {counts.active === 1 ? "download" : "downloads"} in progress
+                    </span>
+                  </div>
+                  <span className="shrink-0 text-[13px] font-semibold text-[var(--tint-text)]">
+                    View Status →
+                  </span>
+                </button>
+              )}
+
+              {results.length > 0 && (
+                <ul className="divide-y divide-[var(--sep)] overflow-hidden rounded-2xl border border-[var(--sep)] bg-surface" role="list">
+                  {results.map((item) => {
+                    const isPreviewing = previewId === item.id;
+                    const queued = Boolean(queuedIds[item.id]);
+                    return (
+                      <li
+                        key={item.id}
+                        className="flex items-center gap-3.5 px-4 py-3 transition-colors hover:bg-white/[0.03]"
+                      >
                         <button
                           type="button"
-                          onClick={() => void enqueueItem(item)}
-                          className="press shrink-0 rounded-full bg-[var(--tint)] px-3.5 py-1.5 text-xs font-semibold text-white hover:brightness-110"
+                          onClick={() => togglePreview(item)}
+                          disabled={!item.previewUrl}
+                          aria-label={isPreviewing ? `Stop preview ${item.title}` : `Preview ${item.title}`}
+                          className="press group relative size-13 shrink-0 overflow-hidden rounded-[10px] bg-surface-2"
                         >
-                          + Download
+                          {item.coverUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={item.coverUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                          ) : (
+                            <span className="grid h-full w-full place-items-center text-label-3">♪</span>
+                          )}
+                          {item.previewUrl && (
+                            <span
+                              className={`absolute inset-0 grid place-items-center bg-black/50 text-xs text-white transition-opacity ${
+                                isPreviewing ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                              }`}
+                            >
+                              {isPreviewing ? "❚❚" : "▶"}
+                            </span>
+                          )}
                         </button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
 
-            {!searching && !hasSearched && results.length === 0 && (
-              <div className="pt-2">
-                <p className="t-caption mb-3 font-semibold uppercase tracking-wider text-label-3">
-                  Quick Discover
-                </p>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  {[
-                    { title: "Mandopop Classics", sub: "Penny Tai · Cheer Chen", q: "Cheer Chen", grad: "from-[#4A1942] to-[#1A1423]" },
-                    { title: "City Pop & Retro", sub: "Tatsuro · Miki Matsubara", q: "City Pop", grad: "from-[#1E3A5F] to-[#0F172A]" },
-                    { title: "Indie & Dream", sub: "Sunset Rollercoaster · deca joins", q: "Sunset Rollercoaster", grad: "from-[#064E3B] to-[#0D1B1E]" },
-                    { title: "J-Pop & Anime", sub: "Fujii Kaze · Kenshi Yonezu", q: "Fujii Kaze", grad: "from-[#7C2D12] to-[#1C1210]" },
-                    { title: "Cantopop", sub: "Beyond · Eason Chan", q: "Eason Chan", grad: "from-[#3B0764] to-[#140C1C]" },
-                    { title: "R&B / Neo-Soul", sub: "LINION · Moon Tang", q: "Moon Tang", grad: "from-[#374151] to-[#111827]" },
-                  ].map((card) => (
+                        <div className="min-w-0 flex-1">
+                          <p className="t-subheadline truncate font-semibold text-label">{item.title}</p>
+                          <p className="t-caption truncate text-label-2">
+                            {item.artist}
+                            {item.album ? ` · ${item.album}` : ""}
+                            {item.year ? ` (${item.year})` : ""}
+                          </p>
+                          {item.duration > 0 && (
+                            <p className="t-caption-2 tabular mt-0.5 text-label-3">{fmtTime(item.duration)}</p>
+                          )}
+                        </div>
+
+                        {item.inLibrary ? (
+                          <span className="t-caption shrink-0 rounded-full bg-[color-mix(in_srgb,var(--success)_18%,transparent)] px-3 py-1 font-medium text-[var(--success)]">
+                            ✓ In Library
+                          </span>
+                        ) : queued ? (
+                          <button
+                            type="button"
+                            onClick={() => setMode("status")}
+                            className="press t-caption shrink-0 rounded-full bg-white/10 px-3 py-1 font-medium text-label-2 hover:bg-white/15"
+                          >
+                            Queued →
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void enqueueItem(item)}
+                            className="press shrink-0 rounded-full bg-[var(--tint)] px-4 py-1.5 text-xs font-semibold text-white hover:brightness-110"
+                          >
+                            + Add
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {hasSearched && !searching && results.length === 0 && (
+                <div className="rounded-2xl border border-[var(--sep)] bg-surface px-6 py-10 text-center">
+                  <p className="t-subheadline text-label-2">No matches found for “{searchTerm}”.</p>
+                  <p className="t-caption mt-1 text-label-3">
+                    Try another keyword, or switch to URL / Batch to paste a direct YouTube or Spotify link.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Mode 2: URL / Batch Download */}
+          {mode === "url" && (
+            <div className="mt-6 space-y-4">
+              <div className="rounded-2xl border border-[var(--sep)] bg-surface p-5">
+                <label className="t-caption block font-medium text-label-2" htmlFor="oto-url-input">
+                  YouTube URL, Spotify track/playlist URL, or “Artist - Title” (one per line)
+                </label>
+                <textarea
+                  id="oto-url-input"
+                  rows={4}
+                  value={rawQuery}
+                  onChange={(e) => {
+                    setRawQuery(e.target.value);
+                    setDupes(null);
+                  }}
+                  placeholder={"https://www.youtube.com/watch?v=...\nJay Chou - 晴天"}
+                  className="t-subheadline mt-2.5 w-full resize-y rounded-xl border border-[var(--sep)] bg-base p-3.5 text-label outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
+                />
+                <div className="mt-3 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void submitRaw(false)}
+                    disabled={urlBusy || !rawQuery.trim()}
+                    className="press rounded-full bg-[var(--tint)] px-5 py-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-40"
+                  >
+                    {urlBusy ? "Queuing…" : "Add to Queue"}
+                  </button>
+                </div>
+              </div>
+
+              {dupes && (
+                <div className="rounded-2xl border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] p-4">
+                  <p className="t-subheadline font-semibold text-[var(--warning)]">Possible duplicate detected</p>
+                  <ul className="t-caption mt-1.5 space-y-1 text-label-2">
+                    {dupes.matches.map((m) => (
+                      <li key={m.filename}>
+                        {m.song.artist} — {m.song.title} <span className="text-label-3">({m.reason})</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-3 flex gap-2">
                     <button
-                      key={card.title}
                       type="button"
-                      onClick={() => {
-                        setSearchTerm(card.q);
-                        void runSearch(card.q);
-                      }}
-                      className={`press group relative flex min-h-[92px] flex-col justify-between overflow-hidden rounded-[var(--r-lg)] border border-white/12 bg-gradient-to-br ${card.grad} p-3 text-left transition-transform active:scale-[0.98] sm:min-h-[104px] sm:p-4`}
+                      onClick={() => void submitRaw(true)}
+                      className="press rounded-full bg-[color-mix(in_srgb,var(--warning)_22%,transparent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--warning)]"
                     >
-                      <p className="text-[14px] font-bold text-white">{card.title}</p>
-                      <p className="mt-1 truncate text-[11px] text-white/65">{card.sub}</p>
+                      Download anyway
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDupes(null)}
+                      className="press px-3 py-1.5 text-xs text-label-3"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Mode 3: Dedicated Download Status View (replaces Upload) */}
+          {mode === "status" && (
+            <div className="mt-6 space-y-5">
+              {/* Summary KPI cards */}
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <StatCard
+                  label="Downloading"
+                  value={counts.downloading}
+                  accent={counts.downloading > 0 ? "text-[var(--tint-text)]" : "text-white"}
+                  pulse={counts.downloading > 0}
+                />
+                <StatCard
+                  label="Queued"
+                  value={counts.queued}
+                  accent={counts.queued > 0 ? "text-[var(--info)]" : "text-white"}
+                />
+                <StatCard
+                  label="Completed"
+                  value={counts.done}
+                  accent={counts.done > 0 ? "text-[var(--success)]" : "text-white"}
+                />
+                <StatCard
+                  label="Failed"
+                  value={counts.failed}
+                  accent={counts.failed > 0 ? "text-[var(--danger)]" : "text-white"}
+                />
+              </div>
+
+              {/* Filter chips + Refresh / Clear actions */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ["all", `All (${counts.total})`],
+                      ["active", `Active (${counts.active})`],
+                      ["done", `Done (${counts.done})`],
+                      ["failed", `Failed (${counts.failed})`],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setStatusFilter(id)}
+                      className={`press rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
+                        statusFilter === id
+                          ? "bg-white text-black font-semibold"
+                          : "border border-white/[0.12] bg-white/[0.06] text-white/75 hover:bg-white/[0.12]"
+                      }`}
+                    >
+                      {label}
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
 
-            {!searching && hasSearched && results.length === 0 && (
-              <p className="t-footnote py-8 text-center text-label-3">
-                No catalog matches found. Try switching to “URL / Batch” to download directly by link or query.
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* Mode 2: Paste URL / Batch */}
-        {mode === "url" && (
-          <div className="mt-6 space-y-4">
-            <div className="rounded-2xl border border-[var(--sep)] bg-surface p-4">
-              <label htmlFor="oto-url-input" className="t-caption block font-semibold text-label-2">
-                Paste YouTube / Spotify / SoundCloud link or “Artist - Song”
-              </label>
-              <textarea
-                id="oto-url-input"
-                value={rawQuery}
-                onChange={(e) => {
-                  setRawQuery(e.target.value);
-                  if (dupes) setDupes(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    void submitRaw();
-                  }
-                }}
-                rows={3}
-                placeholder="https://www.youtube.com/watch?v=... or Penny Tai - 你要的愛"
-                className="t-subheadline mt-2 w-full resize-none rounded-xl border border-[var(--sep-glass)] bg-base px-3.5 py-2.5 text-label outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
-              />
-              <div className="mt-3 flex items-center justify-between gap-2">
-                <p className="t-caption text-label-3">Enter to queue · duplicate check runs automatically</p>
-                <button
-                  onClick={() => void submitRaw()}
-                  disabled={urlBusy || !rawQuery.trim()}
-                  className="press rounded-full bg-[var(--tint)] px-5 py-2 text-xs font-semibold text-white disabled:opacity-40"
-                >
-                  {urlBusy ? "Checking…" : "Download"}
-                </button>
-              </div>
-            </div>
-
-            {dupes && (
-              <div
-                role="alert"
-                className="rounded-2xl border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] p-4"
-              >
-                <p className="t-subheadline font-semibold text-[var(--warning)]">Already in your library</p>
-                <ul className="mt-2 space-y-1">
-                  {dupes.matches.map((m) => (
-                    <li key={m.filename} className="t-footnote truncate text-label-2">
-                      {m.song.artist} — {m.song.title} <span className="text-label-3">({m.reason})</span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="mt-3 flex gap-2">
+                <div className="flex items-center gap-2">
                   <button
-                    onClick={() => void submitRaw(true)}
-                    className="press rounded-full bg-[color-mix(in_srgb,var(--warning)_22%,transparent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--warning)]"
+                    type="button"
+                    onClick={() => {
+                      onRefreshTasks();
+                      onLibraryChanged();
+                    }}
+                    className="press rounded-full border border-white/[0.12] bg-white/[0.06] px-3 py-1.5 text-[12.5px] font-medium text-white/80 hover:bg-white/[0.12]"
                   >
-                    Download anyway
+                    Refresh
                   </button>
-                  <button onClick={() => setDupes(null)} className="press px-3 py-1.5 text-xs text-label-3">
-                    Cancel
-                  </button>
+                  {counts.finished > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void clearDone()}
+                      className="press rounded-full border border-white/[0.12] bg-white/[0.06] px-3 py-1.5 text-[12.5px] font-medium text-white/75 hover:bg-white/[0.12] hover:text-white"
+                    >
+                      Clear finished
+                    </button>
+                  )}
                 </div>
               </div>
-            )}
-          </div>
-        )}
 
-        {/* Mode 3: Local File Upload */}
-        {mode === "upload" && (
-          <div className="mt-6 rounded-2xl border border-[var(--sep)] bg-surface p-5">
-            <UploadPanel onUploaded={onLibraryChanged} />
-          </div>
-        )}
-
-        {/* Active & Recent Download Queue */}
-        {tasks.length > 0 && (
-          <div className="mt-8 border-t border-[var(--sep)] pt-6">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="t-headline text-label">Download Queue ({tasks.length})</h2>
-              <button onClick={() => void clearDone()} className="press t-caption text-label-3 hover:text-label">
-                Clear finished
-              </button>
-            </div>
-            <ul className="cascade space-y-2" role="list">
-              {tasks.map((task, idx) => {
-                const style = STATUS_STYLE[task.status] ?? STATUS_STYLE.queued;
-                return (
-                  <li
-                    key={task.id}
-                    style={{ ["--i" as string]: Math.min(idx, 12) }}
-                    className="rounded-2xl border border-[var(--sep)] bg-surface px-4 py-3"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="t-subheadline min-w-0 flex-1 truncate font-medium text-label">{task.query}</p>
-                      <span className={`t-caption-2 shrink-0 font-semibold uppercase tracking-wider ${style.cls}`}>
-                        {style.glyph} {task.status}
-                      </span>
+              {/* Task list */}
+              {filteredTasks.length === 0 ? (
+                <div className="rounded-2xl border border-white/[0.10] bg-surface px-6 py-14 text-center">
+                  <p className="text-[16px] font-semibold text-white/80">
+                    {counts.total === 0 ? "No Downloads Yet" : "No Matching Tasks"}
+                  </p>
+                  <p className="mt-1.5 text-[13.5px] text-white/45">
+                    {counts.total === 0
+                      ? "Songs you add from Search or URL will show live download progress here."
+                      : "Switch filter above to see other download tasks."}
+                  </p>
+                  {counts.total === 0 && (
+                    <div className="mt-5 flex items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setMode("search")}
+                        className="press rounded-full bg-white px-4 py-2 text-[13px] font-semibold text-black"
+                      >
+                        Search Songs
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMode("url")}
+                        className="press rounded-full border border-white/15 bg-white/[0.08] px-4 py-2 text-[13px] font-medium text-white"
+                      >
+                        Paste URL
+                      </button>
                     </div>
-                    <p className="t-caption tabular mt-1 truncate text-label-3">
-                      {task.message}
-                      {task.speed ? ` · ${task.speed}` : ""}
-                      {task.eta ? ` · ETA ${task.eta}` : ""}
-                    </p>
-                    {task.status === "downloading" && (
-                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/15">
-                        <div
-                          className="h-full rounded-full bg-[var(--tint)] transition-[width] duration-200"
-                          style={{ width: `${task.progress}%` }}
-                        />
-                      </div>
-                    )}
-                    {task.error && <p className="t-caption mt-1 text-[var(--danger)]">✕ {task.error}</p>}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
+                  )}
+                </div>
+              ) : (
+                <ul className="space-y-2.5" role="list">
+                  {filteredTasks.map((task) => {
+                    const meta = STATUS_META[task.status] ?? STATUS_META.queued;
+                    const isActive = ACTIVE_STATUSES.has(task.status);
+                    const isBusy = Boolean(busyTaskIds[task.id]);
+                    const pct = Math.min(100, Math.max(0, Math.round(task.progress || 0)));
+
+                    return (
+                      <li
+                        key={task.id}
+                        className="rounded-2xl border border-white/[0.10] bg-surface px-4 py-3.5"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[15px] font-semibold text-white">
+                              {task.filename ? task.filename.replace(/\.[^.]+$/, "") : task.query}
+                            </p>
+                            {task.filename && task.filename.replace(/\.[^.]+$/, "") !== task.query && (
+                              <p className="mt-0.5 truncate text-[12px] text-white/40">{task.query}</p>
+                            )}
+                          </div>
+
+                          <span
+                            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${meta.badgeCls}`}
+                          >
+                            <span className={`size-1.5 rounded-full ${meta.dotCls}`} />
+                            {meta.label}
+                          </span>
+                        </div>
+
+                        {/* Progress bar for active tasks */}
+                        {isActive && (
+                          <div className="mt-3">
+                            <div className="h-[6px] w-full overflow-hidden rounded-full bg-white/[0.10]">
+                              {task.status === "downloading" ? (
+                                <div
+                                  className="h-full rounded-full bg-[var(--tint)] transition-[width] duration-300 ease-out"
+                                  style={{ width: `${Math.max(4, pct)}%` }}
+                                />
+                              ) : (
+                                <div
+                                  className={`h-full rounded-full ${
+                                    task.status === "tagging"
+                                      ? "w-full animate-pulse bg-[var(--info)]"
+                                      : "w-1/3 animate-pulse bg-white/35"
+                                  }`}
+                                />
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Status details & actions row */}
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <p className="tabular min-w-0 flex-1 truncate text-[12.5px] text-white/55">
+                            {task.message || meta.label}
+                            {task.status === "downloading" && pct > 0 ? ` · ${pct}%` : ""}
+                            {task.speed ? ` · ${task.speed}` : ""}
+                            {task.eta ? ` · ETA ${task.eta}` : ""}
+                            {task.updatedAt ? ` · ${fmtRelative(task.updatedAt)}` : ""}
+                          </p>
+
+                          <div className="flex shrink-0 items-center gap-2">
+                            {isActive && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void cancelTask(task.id)}
+                                className="press rounded-full border border-white/[0.12] bg-white/[0.06] px-3 py-1 text-[12px] font-medium text-white/75 hover:bg-white/[0.14] hover:text-white disabled:opacity-40"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                            {(task.status === "error" || task.status === "cancelled") && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void retryTask(task)}
+                                className="press rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-black hover:bg-white/90 disabled:opacity-40"
+                              >
+                                Retry
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {task.error && (
+                          <p className="mt-2 rounded-xl border border-[color-mix(in_srgb,var(--danger)_30%,transparent)] bg-[color-mix(in_srgb,var(--danger)_10%,transparent)] px-3 py-2 text-[12.5px] text-[var(--danger)]">
+                            {task.error}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </section>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  accent,
+  pulse = false,
+}: {
+  label: string;
+  value: number;
+  accent: string;
+  pulse?: boolean;
+}) {
+  return (
+    <div className="rounded-2xl border border-white/[0.10] bg-surface px-4 py-3">
+      <div className="flex items-center justify-between">
+        <span className="text-[12px] font-medium text-white/45">{label}</span>
+        {pulse && <span className="size-2 animate-pulse rounded-full bg-[var(--tint)]" />}
+      </div>
+      <p className={`tabular mt-1 text-[22px] font-bold leading-tight ${accent}`}>{value}</p>
+    </div>
   );
 }

@@ -98,7 +98,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
 
   useEffect(() => {
     const active = tasks.some(
-      (t) => t.status === "queued" || t.status === "downloading" || t.status === "tagging",
+      (t) => t.status === "queued" || t.status === "running" || t.status === "downloading" || t.status === "tagging",
     );
     if (!active) {
       if (pollRef.current) {
@@ -413,7 +413,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   }
 
   const missingBinaries = Object.entries(binaries).filter(([, v]) => !v).map(([k]) => k);
-  const downloadActive = tasks.some((t) => t.status === "queued" || t.status === "downloading");
+  const downloadActive = tasks.some((t) => t.status === "queued" || t.status === "running" || t.status === "downloading" || t.status === "tagging");
 
   const prevViewRef = useRef<LibraryView>("home");
   const [searchQuery, setSearchQuery] = useState("");
