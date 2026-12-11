@@ -439,7 +439,7 @@ function SearchView({
       {/* Top fixed header: Search pill + circular Close button + 2-segment toggle */}
       <div
         className="shrink-0 bg-base px-4 pb-3 md:px-7"
-        style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}
+        style={{ paddingTop: "calc(env(safe-area-inset-top) + 24px)" }}
       >
         <div className="mx-auto w-full max-w-[760px]">
           {/* Row 1: Search Pill + Circular X Close Button */}

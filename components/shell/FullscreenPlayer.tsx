@@ -1404,7 +1404,7 @@ export default function FullscreenPlayer({
             <dl className="space-y-2.5 text-[13px]">
               <div className="flex justify-between gap-4">
                 <dt className="text-white/55">{t("track.sortTitle")}</dt>
-                <dd className="truncate font-medium text-right">{song.title}</dd>
+                <dd className="select-text truncate font-medium text-right">{song.title}</dd>
               </div>
               <div className="flex items-center justify-between gap-4">
                 <dt className="text-white/55">{t("track.sortArtist")}</dt>
