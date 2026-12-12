@@ -5,6 +5,7 @@ import type { Song } from "../types";
 import { getAccessKey, thumbUrl } from "@/lib/client";
 import { useLanguage } from "@/lib/i18n";
 import { usePlaybackClock } from "@/lib/playback-clock";
+import { SortableQueueList } from "./SortableQueueList";
 
 interface LyricLine {
   time: number;
@@ -25,7 +26,7 @@ interface RightDrawerProps {
   progress?: number;
   duration?: number;
   onSelectUpNext: (offset: number) => void;
-  onMoveQueueItem?: (offset: number, direction: -1 | 1) => void;
+  onReorderQueue?: (fromOffset: number, toOffset: number) => void;
   onRemoveFromQueue?: (offset: number) => void;
   onSeek: (seconds: number) => void;
   onOpenFullscreen: () => void;
@@ -39,7 +40,7 @@ export default function RightDrawer({
   progress: progressProp,
   duration: durationProp,
   onSelectUpNext,
-  onMoveQueueItem,
+  onReorderQueue,
   onRemoveFromQueue,
   onSeek,
   onOpenFullscreen,
@@ -172,82 +173,13 @@ export default function RightDrawer({
               <p className="t-footnote text-label-3">Play a song to see what is up next.</p>
             </div>
           ) : (
-            <ul className="cascade space-y-0.5" role="list">
-              {upNext.map((item, idx) => (
-                <li
-                  key={`${item.id}-${idx}`}
-                  style={{ ["--i" as string]: Math.min(idx, 12) }}
-                  className="group flex items-center gap-1 rounded-[10px] px-1.5 py-1 transition-colors hover:bg-white/8"
-                >
-                  <button
-                    onClick={() => onSelectUpNext(idx)}
-                    className="flex min-w-0 flex-1 items-center gap-2.5 px-0.5 py-0.5 text-left"
-                  >
-                    {item.coverUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={item.coverUrl} alt="" loading="lazy" className="size-10 shrink-0 rounded-[6px] object-cover" />
-                    ) : (
-                      <span className="grid size-10 shrink-0 place-items-center rounded-[6px] bg-surface-2 text-xs text-label-3">
-                        ♪
-                      </span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-medium text-label">{item.title}</p>
-                      <p className="truncate text-[11.5px] text-label-3">
-                        {item.artist}
-                        {item.album && item.album !== "Unknown Album" ? ` — ${item.album}` : ""}
-                      </p>
-                    </div>
-                  </button>
-                  {(onMoveQueueItem || onRemoveFromQueue) && (
-                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                      {onMoveQueueItem && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={idx === 0}
-                            onClick={() => onMoveQueueItem(idx, -1)}
-                            aria-label={`Move ${item.title} up`}
-                            title="Move up"
-                            className="press grid size-6 place-items-center rounded-md text-label-3 hover:bg-white/10 hover:text-label disabled:opacity-25"
-                          >
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                              <polyline points="18 15 12 9 6 15" />
-                            </svg>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === upNext.length - 1}
-                            onClick={() => onMoveQueueItem(idx, 1)}
-                            aria-label={`Move ${item.title} down`}
-                            title="Move down"
-                            className="press grid size-6 place-items-center rounded-md text-label-3 hover:bg-white/10 hover:text-label disabled:opacity-25"
-                          >
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                              <polyline points="6 9 12 15 18 9" />
-                            </svg>
-                          </button>
-                        </>
-                      )}
-                      {onRemoveFromQueue && (
-                        <button
-                          type="button"
-                          onClick={() => onRemoveFromQueue(idx)}
-                          aria-label={`Remove ${item.title} from queue`}
-                          title="Remove from queue"
-                          className="press grid size-6 place-items-center rounded-md text-label-3 hover:bg-white/10 hover:text-[var(--danger)]"
-                        >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-                            <line x1="18" y1="6" x2="6" y2="18" />
-                            <line x1="6" y1="6" x2="18" y2="18" />
-                          </svg>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <SortableQueueList
+              items={upNext}
+              variant="drawer"
+              onSelect={onSelectUpNext}
+              onReorder={onReorderQueue}
+              onRemove={onRemoveFromQueue}
+            />
           )}
         </div>
       ) : (

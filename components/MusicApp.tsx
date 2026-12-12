@@ -446,13 +446,15 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     setOpenGroup(found);
   }, []);
 
-  const handleMoveQueueItem = useCallback((offset: number, direction: -1 | 1) => {
+  const handleReorderQueue = useCallback((fromOffset: number, toOffset: number) => {
+    if (fromOffset === toOffset) return;
     const { customQueue: cq, libraryQueue: lq, currentIndex: ci } = liveRef.current;
     const base = [...(cq ?? lq)];
-    const fromIdx = ci + 1 + offset;
-    const toIdx = fromIdx + direction;
+    const fromIdx = ci + 1 + fromOffset;
+    const toIdx = ci + 1 + toOffset;
     if (fromIdx <= ci || toIdx <= ci || fromIdx >= base.length || toIdx >= base.length) return;
-    [base[fromIdx], base[toIdx]] = [base[toIdx], base[fromIdx]];
+    const [moved] = base.splice(fromIdx, 1);
+    base.splice(toIdx, 0, moved);
     setCustomQueue(base);
   }, []);
 
@@ -1122,7 +1124,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
             song={current}
             upNext={upNext}
             onSelectUpNext={handleSelectUpNext}
-            onMoveQueueItem={handleMoveQueueItem}
+            onReorderQueue={handleReorderQueue}
             onRemoveFromQueue={handleRemoveFromQueue}
             onSeek={(seconds) => window.dispatchEvent(new CustomEvent("oto:seek", { detail: seconds }))}
             onOpenFullscreen={() => {
@@ -1176,7 +1178,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           onSeek={(seconds) => window.dispatchEvent(new CustomEvent("oto:seek", { detail: seconds }))}
           onVolume={(vol) => window.dispatchEvent(new CustomEvent("oto:volume", { detail: vol }))}
           onSelectUpNext={handleSelectUpNext}
-          onMoveQueueItem={handleMoveQueueItem}
+          onReorderQueue={handleReorderQueue}
           onRemoveFromQueue={handleRemoveFromQueue}
           onGoToArtist={handleGoToArtist}
           onGoToAlbum={handleGoToAlbum}

@@ -9,6 +9,7 @@ import { usePlaybackClock } from "@/lib/playback-clock";
 import type { DeviceInfo } from "@/lib/use-active-device";
 import DevicePicker from "./DevicePicker";
 import type { RepeatMode, SleepTimerState } from "./PlayBar";
+import { SortableQueueList } from "./SortableQueueList";
 
 interface LyricLine {
   time: number;
@@ -49,7 +50,7 @@ interface FullscreenPlayerProps {
   onSeek: (seconds: number) => void;
   onVolume: (v: number) => void;
   onSelectUpNext: (offset: number) => void;
-  onMoveQueueItem?: (offset: number, direction: -1 | 1) => void;
+  onReorderQueue?: (fromOffset: number, toOffset: number) => void;
   onRemoveFromQueue?: (offset: number) => void;
   onGoToArtist?: (song: Song) => void;
   onGoToAlbum?: (song: Song) => void;
@@ -84,7 +85,7 @@ export default function FullscreenPlayer({
   onSeek,
   onVolume,
   onSelectUpNext,
-  onMoveQueueItem,
+  onReorderQueue,
   onRemoveFromQueue,
   onGoToArtist,
   onGoToAlbum,
@@ -844,72 +845,13 @@ export default function FullscreenPlayer({
               {upNext.length === 0 ? (
                 <p className="py-10 text-center text-sm text-white/55">Nothing queued up next.</p>
               ) : (
-                <ul className="space-y-2" role="list">
-                  {upNext.map((item, idx) => (
-                    <li key={`${item.id}-${idx}`} className="flex items-center gap-2 rounded-xl bg-white/[0.08] p-2">
-                      <button
-                        onClick={() => onSelectUpNext(idx)}
-                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                      >
-                        {item.coverUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={item.coverUrl} alt="" className="size-10 shrink-0 rounded-lg object-cover" />
-                        ) : (
-                          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white/10 text-white/50">♪</span>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-white">{item.title}</p>
-                          <p className="truncate text-xs text-white/65">{item.artist}</p>
-                        </div>
-                      </button>
-                      {(onMoveQueueItem || onRemoveFromQueue) ? (
-                        <div className="flex shrink-0 items-center gap-0.5">
-                          {onMoveQueueItem && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => onMoveQueueItem(idx, -1)}
-                                aria-label={`Move ${item.title} up`}
-                                className="press grid size-7 place-items-center rounded-full text-white/70 hover:bg-white/12 hover:text-white disabled:opacity-25"
-                              >
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                                  <polyline points="18 15 12 9 6 15" />
-                                </svg>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === upNext.length - 1}
-                                onClick={() => onMoveQueueItem(idx, 1)}
-                                aria-label={`Move ${item.title} down`}
-                                className="press grid size-7 place-items-center rounded-full text-white/70 hover:bg-white/12 hover:text-white disabled:opacity-25"
-                              >
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                                  <polyline points="6 9 12 15 18 9" />
-                                </svg>
-                              </button>
-                            </>
-                          )}
-                          {onRemoveFromQueue && (
-                            <button
-                              type="button"
-                              onClick={() => onRemoveFromQueue(idx)}
-                              aria-label={`Remove ${item.title} from queue`}
-                              className="press grid size-7 place-items-center rounded-full text-white/65 hover:bg-white/12 hover:text-[var(--danger)]"
-                            >
-                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-                                <line x1="18" y1="6" x2="6" y2="18" />
-                                <line x1="6" y1="6" x2="18" y2="18" />
-                              </svg>
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="t-caption-2 tabular pr-1 text-white/55">{fmtTime(item.duration)}</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <SortableQueueList
+                  items={upNext}
+                  variant="mobile"
+                  onSelect={onSelectUpNext}
+                  onReorder={onReorderQueue}
+                  onRemove={onRemoveFromQueue}
+                />
               )}
             </div>
           </div>
@@ -1728,75 +1670,13 @@ export default function FullscreenPlayer({
               {upNext.length === 0 ? (
                 <p className="py-12 text-center text-sm text-white/55">Nothing queued up next.</p>
               ) : (
-                <ul className="cascade space-y-2" role="list">
-                  {upNext.map((item, idx) => (
-                    <li
-                      key={`${item.id}-${idx}`}
-                      style={{ ["--i" as string]: Math.min(idx, 10) }}
-                      className="group flex items-center gap-2 rounded-xl bg-white/[0.06] p-2 transition-colors hover:bg-white/[0.12]"
-                    >
-                      <button
-                        onClick={() => onSelectUpNext(idx)}
-                        className="flex min-w-0 flex-1 items-center gap-3 p-0.5 text-left"
-                      >
-                        {item.coverUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={item.coverUrl} alt="" className="size-11 shrink-0 rounded-lg object-cover" />
-                        ) : (
-                          <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-white/10 text-white/50">♪</span>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-white">{item.title}</p>
-                          <p className="truncate text-xs text-white/65">{item.artist}</p>
-                        </div>
-                      </button>
-                      {(onMoveQueueItem || onRemoveFromQueue) && (
-                        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                          {onMoveQueueItem && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => onMoveQueueItem(idx, -1)}
-                                aria-label={`Move ${item.title} up`}
-                                className="press grid size-7 place-items-center rounded-full text-white/75 hover:bg-white/15 hover:text-white disabled:opacity-25"
-                              >
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                                  <polyline points="18 15 12 9 6 15" />
-                                </svg>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === upNext.length - 1}
-                                onClick={() => onMoveQueueItem(idx, 1)}
-                                aria-label={`Move ${item.title} down`}
-                                className="press grid size-7 place-items-center rounded-full text-white/75 hover:bg-white/15 hover:text-white disabled:opacity-25"
-                              >
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                                  <polyline points="6 9 12 15 18 9" />
-                                </svg>
-                              </button>
-                            </>
-                          )}
-                          {onRemoveFromQueue && (
-                            <button
-                              type="button"
-                              onClick={() => onRemoveFromQueue(idx)}
-                              aria-label={`Remove ${item.title} from queue`}
-                              className="press grid size-7 place-items-center rounded-full text-white/70 hover:bg-white/15 hover:text-[var(--danger)]"
-                            >
-                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-                                <line x1="18" y1="6" x2="6" y2="18" />
-                                <line x1="6" y1="6" x2="18" y2="18" />
-                              </svg>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      <span className="t-caption-2 tabular pr-1 text-white/55">{fmtTime(item.duration)}</span>
-                    </li>
-                  ))}
-                </ul>
+                <SortableQueueList
+                  items={upNext}
+                  variant="fullscreen"
+                  onSelect={onSelectUpNext}
+                  onReorder={onReorderQueue}
+                  onRemove={onRemoveFromQueue}
+                />
               )}
             </div>
           )}
