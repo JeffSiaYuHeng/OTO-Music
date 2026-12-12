@@ -574,11 +574,27 @@ export default function PlayBar({
         return;
       }
 
-      audio.volume = isHidden ? targetVolume : Math.min(targetVolume, 0.2);
+      const isTouch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+      const skipFade = isHidden || isTouch;
+      audio.volume = skipFade ? targetVolume : Math.min(targetVolume, 0.2);
+
+      const attemptPlay = async (): Promise<void> => {
+        try {
+          await audio.play();
+        } catch (err) {
+          const name = err instanceof Error ? err.name : '';
+          // Android Bluetooth A2DP sink switch often throws AbortError once; retry after 220ms
+          if (name === 'AbortError' && !cancelled) {
+            await new Promise((r) => setTimeout(r, 220));
+            if (!cancelled) await audio.play();
+          } else {
+            throw err;
+          }
+        }
+      };
 
       try {
-        // `play()` resolves once playback has actually begun.
-        await audio.play();
+        await attemptPlay();
         swappingTrackRef.current = false;
         if (resumeAt > 0 && audio.readyState >= 1 && Math.abs(audio.currentTime - resumeAt) > 1.5) {
           try {
@@ -592,7 +608,7 @@ export default function PlayBar({
         publishMetadata(song);
         setPlaybackState('playing');
         setPositionState(audio.currentTime, audio.duration || song.duration || 0);
-        if (!isHidden) {
+        if (!skipFade) {
           const steps = 6;
           for (let i = 1; i <= steps && !cancelled; i += 1) {
             audio.volume = targetVolume * (0.2 + 0.8 * (i / steps));
@@ -603,7 +619,10 @@ export default function PlayBar({
       } catch {
         swappingTrackRef.current = false;
         audio.volume = targetVolume;
-        if (!cancelled) setPlaying(false);
+        if (!cancelled) {
+          setPlaying(false);
+          setPlaybackState('paused');
+        }
       }
     };
 
@@ -745,6 +764,31 @@ export default function PlayBar({
   // the very first track.
   useEffect(() => {
     primeMediaSession();
+    // Android Chrome / MIUI Browser often requires a direct user-gesture unlock
+    // before <audio>.play() inside a React effect is allowed, especially over Bluetooth.
+    let unlocked = false;
+    const unlock = () => {
+      if (unlocked) return;
+      unlocked = true;
+      try {
+        const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AC) {
+          const ctx = new AC();
+          if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+          setTimeout(() => void ctx.close().catch(() => {}), 500);
+        }
+      } catch {
+        /* ignore */
+      }
+      window.removeEventListener("pointerdown", unlock, true);
+      window.removeEventListener("keydown", unlock, true);
+    };
+    window.addEventListener("pointerdown", unlock, { capture: true, passive: true });
+    window.addEventListener("keydown", unlock, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock, true);
+      window.removeEventListener("keydown", unlock, true);
+    };
   }, []);
 
   useEffect(() => {
@@ -752,12 +796,23 @@ export default function PlayBar({
     // them replaces the Lock Screen Previous / Next buttons with +/-10s skips.
     const cleanup = registerHandlers({
       play: () => {
+        if (!isActiveRef.current) {
+          setPlaying(true);
+          sendControlRef.current("play");
+          return;
+        }
         const audio = audioRef.current;
         const { song: current, queue: q } = stateRef.current;
         if (!audio) return;
         if (!current && q.length > 0) {
           onIndexChangeRef.current(0);
           return;
+        }
+        if (current && (audio.error || !audio.currentSrc || audio.networkState === 3)) {
+          loadedSongIdRef.current = current.id;
+          loadedSrcRef.current = current.src;
+          audio.src = current.src;
+          audio.load();
         }
         void audio
           .play()
@@ -766,9 +821,14 @@ export default function PlayBar({
             setPlaybackState("playing");
             setPositionState(audio.currentTime, audio.duration || current?.duration || 0);
           })
-          .catch(() => {});
+          .catch(() => setPlaying(false));
       },
       pause: () => {
+        if (!isActiveRef.current) {
+          setPlaying(false);
+          sendControlRef.current("pause");
+          return;
+        }
         const audio = audioRef.current;
         audio?.pause();
         setPlaying(false);
@@ -814,8 +874,8 @@ export default function PlayBar({
       audio.pause();
       setPlaying(false);
     } else {
-      // Ensure src is loaded if a previous load was interrupted or deferred
-      if (!audio.src && song.src) {
+      // Ensure src is loaded if a previous load was interrupted, errored, or deferred
+      if ((audio.error || !audio.currentSrc || audio.networkState === 3) && song.src) {
         loadedSongIdRef.current = song.id;
         loadedSrcRef.current = song.src;
         audio.src = song.src;
@@ -824,8 +884,14 @@ export default function PlayBar({
       audio.volume = volume;
       void audio
         .play()
-        .then(() => setPlaying(true))
-        .catch(() => setPlaying(false));
+        .then(() => {
+          setPlaying(true);
+          setPlaybackState("playing");
+        })
+        .catch(() => {
+          setPlaying(false);
+          setPlaybackState("paused");
+        });
     }
   }
 
