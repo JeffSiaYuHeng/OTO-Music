@@ -106,6 +106,7 @@ export default function FullscreenPlayer({
   const scrubbingRef = useRef(false);
   const scrubTimeRef = useRef<number | null>(null);
   const volumeDraggingRef = useRef(false);
+  const [volumeDragging, setVolumeDragging] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const volumePillRef = useRef<HTMLDivElement | null>(null);
   const [closing, setClosing] = useState(false);
@@ -943,7 +944,7 @@ export default function FullscreenPlayer({
           >
             <div className={`relative w-full overflow-hidden rounded-full bg-white/25 transition-all duration-150 ease-out ${scrubbing ? "h-[8px]" : "h-[5px]"}`}>
               <div
-                className={`h-full w-full origin-left rounded-full bg-white/95 will-change-transform ${scrubbing ? "" : "transition-transform duration-150 ease-out"}`}
+                className={`h-full w-full origin-left rounded-full bg-white/95 will-change-transform ${scrubbing ? "transition-none" : "transition-transform duration-150 ease-out"}`}
                 style={{ transform: `scaleX(${pct / 100})` }}
               />
             </div>
@@ -1478,7 +1479,7 @@ export default function FullscreenPlayer({
       )}
 
       {/* ==================== DESKTOP LAYOUT (>= 768px) ==================== */}
-      <div className="relative z-10 hidden items-center justify-between px-6 pt-5 md:flex">
+      <div className="relative z-10 hidden items-center justify-end px-6 pt-5 md:flex">
         <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/25 p-1 backdrop-blur-2xl">
           <button
             onClick={requestClose}
@@ -1490,87 +1491,6 @@ export default function FullscreenPlayer({
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
-          </button>
-        </div>
-
-        <div
-          ref={volumePillRef}
-          onWheel={(e) => {
-            e.preventDefault();
-            const delta = e.deltaY < 0 ? 0.05 : -0.05;
-            onVolume(Math.min(1, Math.max(0, Number((volume + delta).toFixed(2)))));
-          }}
-          className="flex items-center rounded-full border border-white/15 bg-black/25 p-1 backdrop-blur-2xl"
-        >
-          {/* Smoothly expanding/collapsing volume bar (Icon -> Bar -> Icon) */}
-          <div
-            aria-hidden={!volumeOpen}
-            className={`flex origin-right items-center gap-2 overflow-hidden transition-[width,opacity,transform,margin,padding] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-              volumeOpen
-                ? "mr-1.5 w-[142px] scale-x-100 pl-2.5 opacity-100"
-                : "pointer-events-none mr-0 w-0 scale-x-90 pl-0 opacity-0"
-            }`}
-          >
-            <span className="tabular w-7 shrink-0 text-right text-[11px] font-semibold text-white/75">
-              {Math.round(volume * 100)}%
-            </span>
-            <div
-              role="slider"
-              tabIndex={volumeOpen ? 0 : -1}
-              aria-label="Volume"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(volume * 100)}
-              onPointerDown={(e) => {
-                try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
-                volumeDraggingRef.current = true;
-                const rect = e.currentTarget.getBoundingClientRect();
-                if (rect.width) onVolume(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
-              }}
-              onPointerMove={(e) => {
-                if (!volumeDraggingRef.current) return;
-                const rect = e.currentTarget.getBoundingClientRect();
-                if (rect.width) onVolume(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
-              }}
-              onPointerUp={() => { volumeDraggingRef.current = false; }}
-              onPointerCancel={() => { volumeDraggingRef.current = false; }}
-              onLostPointerCapture={() => { volumeDraggingRef.current = false; }}
-              className="-my-2 flex h-7 w-24 shrink-0 cursor-pointer select-none touch-none items-center"
-            >
-              <div className="h-[6px] w-full overflow-hidden rounded-full bg-white/25">
-                <div
-                  className="h-full w-full origin-left rounded-full bg-white"
-                  style={{ transform: `scaleX(${Math.min(1, Math.max(0, volume))})` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setVolumeOpen((v) => !v)}
-            aria-label={volumeOpen ? "Collapse volume bar" : "Open volume bar"}
-            aria-expanded={volumeOpen}
-            title={`Volume ${Math.round(volume * 100)}%`}
-            className={`press grid size-8 shrink-0 place-items-center rounded-full transition-all duration-200 ease-out hover:scale-105 hover:bg-white/20 hover:text-white active:scale-95 ${
-              volumeOpen ? "bg-white/15 text-white" : "text-white/85"
-            }`}
-          >
-            {volume <= 0.001 ? (
-              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none" />
-                <line x1="22" y1="9" x2="16" y2="15" />
-                <line x1="16" y1="9" x2="22" y2="15" />
-              </svg>
-            ) : volume < 0.5 ? (
-              <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
-              </svg>
-            ) : (
-              <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42zm2.83-2.83a9 9 0 0 1 0 12.73l1.41 1.41a11 11 0 0 0 0-15.56l-1.41 1.42z" />
-              </svg>
-            )}
           </button>
         </div>
       </div>
@@ -1670,7 +1590,7 @@ export default function FullscreenPlayer({
             >
               <div className={`w-full overflow-hidden rounded-full bg-white/25 transition-all duration-150 ease-out ${scrubbing ? "h-[8px]" : "h-[5px] group-hover:h-[7px]"}`}>
                 <div
-                  className={`h-full w-full origin-left rounded-full bg-white/95 will-change-transform ${scrubbing ? "" : "transition-transform duration-150 ease-out"}`}
+                  className={`h-full w-full origin-left rounded-full bg-white/95 will-change-transform ${scrubbing ? "transition-none" : "transition-transform duration-150 ease-out"}`}
                   style={{ transform: `scaleX(${pct / 100})` }}
                 />
               </div>
@@ -1883,7 +1803,89 @@ export default function FullscreenPlayer({
         </div>
       </div>
 
-      <div className="relative z-10 hidden justify-end px-6 pb-5 md:flex">
+      <div className="relative z-10 hidden items-center justify-end gap-2 px-6 pb-5 md:flex">
+        <div
+          ref={volumePillRef}
+          onWheel={(e) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.05 : -0.05;
+            onVolume(Math.min(1, Math.max(0, Number((volume + delta).toFixed(2)))));
+          }}
+          className="flex items-center rounded-full border border-white/15 bg-black/30 p-1 backdrop-blur-2xl"
+        >
+          {/* Smoothly expanding/collapsing volume bar (Icon -> Bar -> Icon) */}
+          <div
+            aria-hidden={!volumeOpen}
+            className={`flex origin-right items-center gap-2 overflow-hidden transition-[width,opacity,transform,margin,padding] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+              volumeOpen
+                ? "mr-1.5 w-[148px] scale-x-100 pl-2.5 opacity-100"
+                : "pointer-events-none mr-0 w-0 scale-x-90 pl-0 opacity-0"
+            }`}
+          >
+            <span className="tabular w-7 shrink-0 text-right text-[11px] font-semibold text-white/75">
+              {Math.round(volume * 100)}%
+            </span>
+            <div
+              role="slider"
+              tabIndex={volumeOpen ? 0 : -1}
+              aria-label="Volume"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(volume * 100)}
+              onPointerDown={(e) => {
+                try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+                volumeDraggingRef.current = true;
+                setVolumeDragging(true);
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width) onVolume(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
+              }}
+              onPointerMove={(e) => {
+                if (!volumeDraggingRef.current) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width) onVolume(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
+              }}
+              onPointerUp={() => { volumeDraggingRef.current = false; setVolumeDragging(false); }}
+              onPointerCancel={() => { volumeDraggingRef.current = false; setVolumeDragging(false); }}
+              onLostPointerCapture={() => { volumeDraggingRef.current = false; setVolumeDragging(false); }}
+              className="group -my-2 flex h-8 w-24 shrink-0 cursor-pointer select-none touch-none items-center"
+            >
+              <div className={`w-full overflow-hidden rounded-full bg-white/25 transition-[height] duration-150 ease-out ${volumeDragging ? "h-[8px]" : "h-[5px] group-hover:h-[7px]"}`}>
+                <div
+                  className={`h-full w-full origin-left rounded-full bg-white will-change-transform ${volumeDragging ? "transition-none" : "transition-transform duration-150 ease-out"}`}
+                  style={{ transform: `scaleX(${Math.min(1, Math.max(0, volume))})` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setVolumeOpen((v) => !v)}
+            aria-label={volumeOpen ? "Collapse volume bar" : "Open volume bar"}
+            aria-expanded={volumeOpen}
+            title={`Volume ${Math.round(volume * 100)}%`}
+            className={`press grid size-8 shrink-0 place-items-center rounded-full transition-all duration-200 ease-out hover:scale-105 hover:bg-white/20 hover:text-white active:scale-95 ${
+              volumeOpen ? "bg-white/15 text-white" : "text-white/85"
+            }`}
+          >
+            {volume <= 0.001 ? (
+              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none" />
+                <line x1="22" y1="9" x2="16" y2="15" />
+                <line x1="16" y1="9" x2="22" y2="15" />
+              </svg>
+            ) : volume < 0.5 ? (
+              <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
+              </svg>
+            ) : (
+              <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42zm2.83-2.83a9 9 0 0 1 0 12.73l1.41 1.41a11 11 0 0 0 0-15.56l-1.41 1.42z" />
+              </svg>
+            )}
+          </button>
+        </div>
+
         <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/30 p-1 backdrop-blur-2xl">
           {devices.length > 1 && (
             <DevicePicker
