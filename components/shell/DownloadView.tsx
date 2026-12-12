@@ -363,23 +363,32 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
         return;
       }
 
-      // Multi-line batch submission: queue each line (skip duplicates already active/in library)
+      // Multi-line batch submission: queue each line independently so one bad line never blocks the rest
       let added = 0;
       let skipped = 0;
       const orderedLines = priority ? [...lines].reverse() : lines;
       for (const line of orderedLines) {
-        const result = await api<{
-          duplicates: Record<string, DuplicateMatch[]>;
-          task: DownloadTask | null;
-          alreadyQueued?: boolean;
-        }>("/api/download", {
-          method: "POST",
-          body: JSON.stringify({ query: line, force, priority }),
-        });
-        if (Object.keys(result.duplicates || {}).length > 0 || result.alreadyQueued) {
+        try {
+          const result = await api<{
+            duplicates: Record<string, DuplicateMatch[]>;
+            task: DownloadTask | null;
+            alreadyQueued?: boolean;
+            batchCount?: number;
+            skippedCount?: number;
+          }>("/api/download", {
+            method: "POST",
+            body: JSON.stringify({ query: line, force, priority }),
+          });
+          if (typeof result.batchCount === "number") {
+            added += result.batchCount;
+            skipped += result.skippedCount ?? 0;
+          } else if (Object.keys(result.duplicates || {}).length > 0 || result.alreadyQueued) {
+            skipped += 1;
+          } else {
+            added += 1;
+          }
+        } catch {
           skipped += 1;
-        } else {
-          added += 1;
         }
       }
       setDupes(null);
