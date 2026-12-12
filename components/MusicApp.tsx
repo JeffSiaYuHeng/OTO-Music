@@ -69,6 +69,8 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const activeDevice = useActiveDevice();
   const [fullscreen, setFullscreen] = useState(false);
   const [rightPanel, setRightPanel] = useState<RightPanelMode>("none");
+  const lastRightModeRef = useRef<"queue" | "lyrics">("queue");
+  if (rightPanel !== "none") lastRightModeRef.current = rightPanel;
   const [openGroup, setOpenGroup] = useState<Group | null>(null);
   const [editing, setEditing] = useState<Song | null>(null);
   const [deleting, setDeleting] = useState<Song | null>(null);
@@ -1118,21 +1120,20 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           />
         </div>
 
-        {rightPanel !== "none" && (
-          <RightDrawer
-            mode={rightPanel}
-            song={current}
-            upNext={upNext}
-            onSelectUpNext={handleSelectUpNext}
-            onReorderQueue={handleReorderQueue}
-            onRemoveFromQueue={handleRemoveFromQueue}
-            onSeek={(seconds) => window.dispatchEvent(new CustomEvent("oto:seek", { detail: seconds }))}
-            onOpenFullscreen={() => {
-              if (current) setFullscreen(true);
-            }}
-            onClose={() => setRightPanel("none")}
-          />
-        )}
+        <RightDrawer
+          open={rightPanel !== "none"}
+          mode={rightPanel === "none" ? lastRightModeRef.current : rightPanel}
+          song={current}
+          upNext={upNext}
+          onSelectUpNext={handleSelectUpNext}
+          onReorderQueue={handleReorderQueue}
+          onRemoveFromQueue={handleRemoveFromQueue}
+          onSeek={(seconds) => window.dispatchEvent(new CustomEvent("oto:seek", { detail: seconds }))}
+          onOpenFullscreen={() => {
+            if (current) setFullscreen(true);
+          }}
+          onClose={() => setRightPanel("none")}
+        />
       </div>
 
       <MobileBottomDock

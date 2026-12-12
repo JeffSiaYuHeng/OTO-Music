@@ -214,6 +214,7 @@ function HomeView({
       id: string;
       title: string;
       subtitle: string;
+      accent: string;
       icon: React.ReactNode;
       onOpen: () => void;
     }> = [
@@ -221,10 +222,18 @@ function HomeView({
         id: "favorites",
         title: t("nav.favorites"),
         subtitle: t("home.songsCount", { count: favoriteIds.size }),
+        accent: "rgba(250, 45, 72, 0.16)",
         icon: (
-          <div className="grid size-full place-items-center bg-gradient-to-br from-[#ff3b5c] to-[#b80f4c] text-white">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+          <div
+            className="grid size-full place-items-center text-white"
+            style={{
+              background:
+                "radial-gradient(circle at 28% 22%, #ff5c7a 0%, #fa2d48 52%, #b91c48 100%)",
+              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.28)",
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]">
+              <path d="M12 2.4c.42 0 .8.24.98.62l2.44 5.06 5.56.78c.42.06.76.35.89.75.13.4.02.84-.29 1.13l-4.04 3.9.98 5.53c.07.42-.1.84-.44 1.09a1.08 1.08 0 0 1-1.15.08L12 18.7l-4.93 2.64c-.38.2-.83.17-1.15-.08a1.09 1.09 0 0 1-.44-1.09l.98-5.53-4.04-3.9a1.09 1.09 0 0 1-.29-1.13c.13-.4.47-.69.89-.75l5.56-.78 2.44-5.06c.18-.38.56-.62.98-.62Z" />
             </svg>
           </div>
         ),
@@ -234,12 +243,21 @@ function HomeView({
         id: "offline",
         title: t("offline.navLabel"),
         subtitle: t("home.songsCount", { count: cachedIds.size }),
+        accent: "rgba(20, 184, 166, 0.16)",
         icon: (
-          <div className="grid size-full place-items-center bg-gradient-to-br from-[#1db954] to-[#0d7a38] text-white">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M12 4v11" />
-              <polyline points="7.5 10.5 12 15 16.5 10.5" />
-              <path d="M5 19.5h14" />
+          <div
+            className="grid size-full place-items-center text-white"
+            style={{
+              background:
+                "radial-gradient(circle at 28% 22%, #2dd4bf 0%, #0d9488 56%, #0f5f5c 100%)",
+              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.26)",
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]">
+              <circle cx="12" cy="12" r="9" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.9" />
+              <path d="M12 7.5v7" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+              <path d="M9 11.8 12 14.8l3-3" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M8.8 17h6.4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
             </svg>
           </div>
         ),
@@ -249,12 +267,18 @@ function HomeView({
         id: "songs",
         title: t("nav.songs"),
         subtitle: t("home.songsCount", { count: songs.length }),
+        accent: "rgba(129, 140, 248, 0.16)",
         icon: (
-          <div className="grid size-full place-items-center bg-gradient-to-br from-[#5856d6] to-[#2c2a8a] text-white">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M9 17.5V5.5l11-2v12" />
-              <circle cx="6.5" cy="17.5" r="2.5" />
-              <circle cx="17.5" cy="15.5" r="2.5" />
+          <div
+            className="grid size-full place-items-center text-white"
+            style={{
+              background:
+                "radial-gradient(circle at 28% 22%, #818cf8 0%, #5b5ce6 55%, #3730a3 100%)",
+              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.26)",
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]">
+              <path d="M19.5 3.6a1 1 0 0 0-.82-.22l-9 1.64A1 1 0 0 0 8.86 6v9.6a3.35 3.35 0 1 0 1.84 3V9.5l7.46-1.36v5.46a3.35 3.35 0 1 0 1.84 3V4.36a1 1 0 0 0-.5-.76Z" />
             </svg>
           </div>
         ),
@@ -268,6 +292,7 @@ function HomeView({
         id: `pl-${pl.name}`,
         title: pl.name,
         subtitle: t("home.songsCount", { count: pl.tracks.length }),
+        accent: "rgba(255, 255, 255, 0.08)",
         icon: <PlaylistCollage covers={pl.covers} />,
         onOpen: () => onSelectPlaylist(pl.name),
       });
@@ -278,11 +303,19 @@ function HomeView({
         id: "recent",
         title: t("nav.recent"),
         subtitle: t("home.songsCount", { count: Math.min(songs.length, 200) }),
+        accent: "rgba(245, 158, 11, 0.16)",
         icon: (
-          <div className="grid size-full place-items-center bg-gradient-to-br from-[#ff9500] to-[#c9510c] text-white">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <circle cx="12" cy="12" r="8.5" />
-              <polyline points="12 7.5 12 12 15 13.8" />
+          <div
+            className="grid size-full place-items-center text-white"
+            style={{
+              background:
+                "radial-gradient(circle at 28% 22%, #fbbf24 0%, #d97706 58%, #9a3412 100%)",
+              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.26)",
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]">
+              <circle cx="12" cy="12" r="8.75" fill="currentColor" fillOpacity="0.18" stroke="currentColor" strokeWidth="1.9" />
+              <path d="M12 7.2v5l3.3 2" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </div>
         ),
@@ -332,19 +365,30 @@ function HomeView({
           </div>
         </div>
 
-        {/* Quick-Access Library & Playlists Grid (replaces generic Made For You cards) */}
-        <div className="mt-5 grid grid-cols-2 gap-2.5 lg:grid-cols-3">
+        {/* Quick-Access Library & Playlists Grid */}
+        <div
+          className={`mt-5 grid grid-cols-2 gap-2.5 ${
+            quickTiles.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"
+          }`}
+        >
           {quickTiles.map((tile) => (
             <button
               key={tile.id}
               type="button"
               onClick={tile.onOpen}
-              className="press group flex h-[58px] items-center gap-3 overflow-hidden rounded-[12px] border border-white/[0.07] bg-white/[0.05] pr-3 text-left transition-colors hover:bg-white/[0.10] active:bg-white/[0.12]"
+              style={{ ["--tile-accent" as string]: tile.accent }}
+              className="press group relative flex h-[62px] items-center gap-3 overflow-hidden rounded-[14px] border border-white/[0.08] bg-white/[0.045] px-2.5 text-left transition-all duration-200 hover:border-white/[0.15] hover:bg-white/[0.085] active:bg-white/[0.11]"
             >
-              <div className="size-[58px] shrink-0 overflow-hidden bg-surface-2">
+              {/* Subtle ambient tint glow from the icon */}
+              <span
+                aria-hidden
+                className="pointer-events-none absolute -left-4 top-1/2 size-24 -translate-y-1/2 rounded-full opacity-55 blur-2xl transition-opacity duration-200 group-hover:opacity-90"
+                style={{ background: "var(--tile-accent)" }}
+              />
+              <div className="relative z-10 size-[42px] shrink-0 overflow-hidden rounded-[10px] bg-surface-2 shadow-[0_4px_12px_rgba(0,0,0,0.28)] transition-transform duration-200 group-hover:scale-[1.04]">
                 {tile.icon}
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="relative z-10 min-w-0 flex-1">
                 <p className="truncate text-[13.5px] font-semibold leading-tight text-label">
                   {tile.title}
                 </p>
@@ -352,6 +396,20 @@ function HomeView({
                   {tile.subtitle}
                 </p>
               </div>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+                className="relative z-10 hidden shrink-0 text-white/35 opacity-0 transition-all duration-200 group-hover:translate-x-0.5 group-hover:opacity-100 sm:block"
+              >
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
             </button>
           ))}
         </div>

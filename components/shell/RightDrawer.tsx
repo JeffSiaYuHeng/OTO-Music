@@ -20,6 +20,7 @@ interface LyricsResponse {
 }
 
 interface RightDrawerProps {
+  open: boolean;
   mode: "queue" | "lyrics";
   song?: Song;
   upNext: Song[];
@@ -34,6 +35,7 @@ interface RightDrawerProps {
 }
 
 export default function RightDrawer({
+  open,
   mode,
   song,
   upNext,
@@ -65,7 +67,7 @@ export default function RightDrawer({
   const seekDuration = duration;
 
   useEffect(() => {
-    if (mode !== "lyrics" || !songId || !songTitle) return;
+    if (!open || mode !== "lyrics" || !songId || !songTitle) return;
     let cancelled = false;
     setLoading(true);
     const params = new URLSearchParams({
@@ -96,7 +98,7 @@ export default function RightDrawer({
     return () => {
       cancelled = true;
     };
-  }, [mode, songId, songTitle, songArtist, songAlbum, songDuration]);
+  }, [open, mode, songId, songTitle, songArtist, songAlbum, songDuration]);
 
   const activeIdx = useMemo(() => {
     if (!lyrics?.lines?.length) return -1;
@@ -110,117 +112,137 @@ export default function RightDrawer({
   }, [lyrics, progress]);
 
   useEffect(() => {
-    if (mode === "lyrics" && activeRef.current) {
+    if (open && mode === "lyrics" && activeRef.current) {
       activeRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-  }, [activeIdx, mode]);
+  }, [activeIdx, mode, open]);
 
   return (
     <aside
       aria-label={mode === "queue" ? "Continue Playing" : "Lyrics"}
-      className="view-enter relative hidden h-full w-[308px] shrink-0 flex-col overflow-hidden border-l border-[var(--sep)] bg-[#161618] lg:flex"
+      aria-hidden={!open}
+      className={`relative hidden h-full shrink-0 overflow-hidden border-l bg-[#161618] transition-[width,border-color] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] lg:flex ${
+        open
+          ? "w-[316px] border-[var(--sep)]"
+          : "pointer-events-none w-0 border-transparent"
+      }`}
     >
-      {mode === "lyrics" && song?.coverUrl && (
-        <>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={thumbUrl(song.coverUrl, 160)}
-            alt=""
-            aria-hidden
-            className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-35 blur-3xl saturate-150"
-          />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0"
-            style={{ background: "linear-gradient(to bottom, rgba(20,20,22,0.5), rgba(16,16,18,0.92))" }}
-          />
-        </>
-      )}
+      <div
+        className={`relative flex h-full w-[316px] shrink-0 flex-col overflow-hidden transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+          open ? "translate-x-0 opacity-100" : "translate-x-6 opacity-0"
+        }`}
+      >
+        {mode === "lyrics" && song?.coverUrl && (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={thumbUrl(song.coverUrl, 160)}
+              alt=""
+              aria-hidden
+              className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-35 blur-3xl saturate-150 transition-opacity duration-500"
+            />
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0"
+              style={{ background: "linear-gradient(to bottom, rgba(20,20,22,0.5), rgba(16,16,18,0.92))" }}
+            />
+          </>
+        )}
 
-      <div className="relative z-10 flex items-center justify-between border-b border-[var(--sep)] px-4 py-3">
-        <div>
-          <h2 className="text-[13px] font-bold text-label">
-            {mode === "queue" ? t("player.upNext") : t("player.lyrics")}
-          </h2>
-          {mode === "queue" && song && (
-            <p className="t-caption-2 truncate text-label-3">From {song.album !== "Unknown Album" ? song.album : "Library"}</p>
-          )}
-        </div>
-        <div className="flex items-center gap-1">
-          {mode === "lyrics" && song && (
+        <div className="relative z-10 flex items-center justify-between border-b border-[var(--sep)] px-4 py-3">
+          <div className="min-w-0">
+            <h2 className="text-[13px] font-bold text-label">
+              {mode === "queue" ? t("player.upNext") : t("player.lyrics")}
+            </h2>
+            {mode === "queue" && song && (
+              <p className="t-caption-2 truncate text-label-3">From {song.album !== "Unknown Album" ? song.album : "Library"}</p>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            {mode === "lyrics" && song && (
+              <button
+                onClick={onOpenFullscreen}
+                tabIndex={open ? 0 : -1}
+                title="Open Fullscreen"
+                className="press rounded-full px-2 py-1 text-[11px] font-semibold text-label-2 hover:bg-white/10 hover:text-label"
+              >
+                Fullscreen
+              </button>
+            )}
             <button
-              onClick={onOpenFullscreen}
-              title="Open Fullscreen"
-              className="press rounded-full px-2 py-1 text-[11px] font-semibold text-label-2 hover:bg-white/10 hover:text-label"
+              onClick={onClose}
+              tabIndex={open ? 0 : -1}
+              aria-label="Close panel"
+              className="press grid size-7 place-items-center rounded-full text-label-3 hover:bg-white/10 hover:text-label"
             >
-              Fullscreen
+              ✕
             </button>
+          </div>
+        </div>
+
+        <div
+          key={mode}
+          className="relative z-10 flex min-h-0 flex-1 flex-col"
+          style={{ animation: "oto-tab-fade 220ms cubic-bezier(0.32, 0.72, 0, 1) both" }}
+        >
+          {mode === "queue" ? (
+            <div className="flex-1 overflow-y-auto scrollbar-thin px-2 py-2 pb-24">
+              {upNext.length === 0 ? (
+                <div className="flex h-full items-center justify-center px-6 text-center">
+                  <p className="t-footnote text-label-3">Play a song to see what is up next.</p>
+                </div>
+              ) : (
+                <SortableQueueList
+                  items={upNext}
+                  variant="drawer"
+                  onSelect={onSelectUpNext}
+                  onReorder={onReorderQueue}
+                  onRemove={onRemoveFromQueue}
+                />
+              )}
+            </div>
+          ) : (
+            <div className="no-scrollbar flex-1 overflow-y-auto px-5 py-6 pb-24">
+              {!song ? (
+                <div className="flex h-full items-center justify-center text-center">
+                  <p className="t-footnote text-label-3">Play a song to see lyrics here.</p>
+                </div>
+              ) : loading ? (
+                <div className="space-y-4 py-8">
+                  <div className="h-5 w-4/5 animate-pulse rounded bg-white/12" />
+                  <div className="h-5 w-3/5 animate-pulse rounded bg-white/10" />
+                  <div className="h-5 w-2/3 animate-pulse rounded bg-white/8" />
+                </div>
+              ) : lyrics && lyrics.lines.length > 0 ? (
+                <div className="space-y-4">
+                  {lyrics.lines.map((line, i) => {
+                    const isActive = lyrics.synced ? i === activeIdx : true;
+                    return (
+                      <button
+                        key={`${line.time}-${i}`}
+                        ref={isActive && lyrics.synced ? activeRef : undefined}
+                        tabIndex={open ? 0 : -1}
+                        onClick={() => {
+                          if (lyrics.synced) onSeek(line.time);
+                        }}
+                        className={`block w-full text-left font-bold leading-snug transition-all duration-300 ${
+                          isActive ? "text-[18px] text-white" : "text-[16px] text-white/38 hover:text-white/75"
+                        }`}
+                      >
+                        {line.text}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex h-full items-center justify-center text-center">
+                  <p className="t-footnote text-label-3">No lyrics available for this track.</p>
+                </div>
+              )}
+            </div>
           )}
-          <button
-            onClick={onClose}
-            aria-label="Close panel"
-            className="press grid size-7 place-items-center rounded-full text-label-3 hover:bg-white/10 hover:text-label"
-          >
-            ✕
-          </button>
         </div>
       </div>
-
-      {mode === "queue" ? (
-        <div className="relative z-10 flex-1 overflow-y-auto scrollbar-thin px-2 py-2 pb-24">
-          {upNext.length === 0 ? (
-            <div className="flex h-full items-center justify-center px-6 text-center">
-              <p className="t-footnote text-label-3">Play a song to see what is up next.</p>
-            </div>
-          ) : (
-            <SortableQueueList
-              items={upNext}
-              variant="drawer"
-              onSelect={onSelectUpNext}
-              onReorder={onReorderQueue}
-              onRemove={onRemoveFromQueue}
-            />
-          )}
-        </div>
-      ) : (
-        <div className="no-scrollbar relative z-10 flex-1 overflow-y-auto px-5 py-6 pb-24">
-          {!song ? (
-            <div className="flex h-full items-center justify-center text-center">
-              <p className="t-footnote text-label-3">Play a song to see lyrics here.</p>
-            </div>
-          ) : loading ? (
-            <div className="space-y-4 py-8">
-              <div className="h-5 w-4/5 animate-pulse rounded bg-white/12" />
-              <div className="h-5 w-3/5 animate-pulse rounded bg-white/10" />
-              <div className="h-5 w-2/3 animate-pulse rounded bg-white/8" />
-            </div>
-          ) : lyrics && lyrics.lines.length > 0 ? (
-            <div className="space-y-4">
-              {lyrics.lines.map((line, i) => {
-                const isActive = lyrics.synced ? i === activeIdx : true;
-                return (
-                  <button
-                    key={`${line.time}-${i}`}
-                    ref={isActive && lyrics.synced ? activeRef : undefined}
-                    onClick={() => {
-                      if (lyrics.synced) onSeek(line.time);
-                    }}
-                    className={`block w-full text-left font-bold leading-snug transition-all duration-300 ${
-                      isActive ? "text-[18px] text-white" : "text-[16px] text-white/38 hover:text-white/75"
-                    }`}
-                  >
-                    {line.text}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="flex h-full items-center justify-center text-center">
-              <p className="t-footnote text-label-3">No lyrics available for this track.</p>
-            </div>
-          )}
-        </div>
-      )}
     </aside>
   );
 }
