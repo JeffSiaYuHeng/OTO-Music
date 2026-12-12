@@ -1072,7 +1072,7 @@ export default function PlayBar({
     const target = pendingSeekRef.current;
     pendingSeekRef.current = null;
     try {
-      seekLockUntilRef.current = performance.now() + 400;
+      seekLockUntilRef.current = performance.now() + 1500;
       el.currentTime = target;
       setProgress(target);
     } catch {
@@ -1089,7 +1089,7 @@ export default function PlayBar({
         : 0);
     const clamped = maxDur > 0 ? Math.min(maxDur, Math.max(0, target)) : Math.max(0, target);
     setProgress(clamped);
-    seekLockUntilRef.current = performance.now() + 400;
+    seekLockUntilRef.current = performance.now() + 1500;
 
     if (!isActiveRef.current) {
       sendControl("seek", { position: clamped });

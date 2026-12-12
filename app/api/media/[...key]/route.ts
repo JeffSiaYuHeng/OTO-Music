@@ -108,9 +108,34 @@ export async function GET(
           headers: { 'content-range': `bytes */${stat.size}` },
         });
       }
+      // Cap open-ended Range chunks at 2 MiB and return a fixed-length Uint8Array
+      // so Next.js emits an exact Content-Length instead of Transfer-Encoding: chunked
+      // (Safari AVPlayer / Chrome <audio> require Content-Length on 206 Partial Content to seek reliably).
+      const MAX_RANGE_CHUNK = 2 * 1024 * 1024;
+      if (!match[2] && end - start + 1 > MAX_RANGE_CHUNK) {
+        end = start + MAX_RANGE_CHUNK - 1;
+      }
       const chunkLen = end - start + 1;
       headers.set('content-range', `bytes ${start}-${end}/${stat.size}`);
       headers.set('content-length', String(chunkLen));
+      if (chunkLen <= 4 * 1024 * 1024) {
+        const fh = await fsp.open(full, 'r');
+        try {
+          const buf = Buffer.allocUnsafe(chunkLen);
+          let totalRead = 0;
+          while (totalRead < chunkLen) {
+            const { bytesRead } = await fh.read(buf, totalRead, chunkLen - totalRead, start + totalRead);
+            if (bytesRead === 0) break;
+            totalRead += bytesRead;
+          }
+          const view = totalRead === chunkLen ? buf : buf.subarray(0, totalRead);
+          headers.set('content-length', String(view.byteLength));
+          headers.set('content-range', `bytes ${start}-${start + view.byteLength - 1}/${stat.size}`);
+          return new NextResponse(new Uint8Array(view), { status: 206, headers });
+        } finally {
+          await fh.close();
+        }
+      }
       const stream = fs.createReadStream(full, { start, end, highWaterMark: 64 * 1024 });
       return new NextResponse(Readable.toWeb(stream) as ReadableStream, { status: 206, headers });
     }
