@@ -74,10 +74,17 @@ export default function PlayBar({
   onTimeUpdate,
 }: PlayBarProps) {
   const { t } = useLanguage();
+  const deckARef = useRef<HTMLAudioElement | null>(null);
+  const deckBRef = useRef<HTMLAudioElement | null>(null);
+  const activeDeckRef = useRef<0 | 1>(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const volumeWrapRef = useRef<HTMLDivElement | null>(null);
   const sleepWrapRef = useRef<HTMLDivElement | null>(null);
   const preMuteVolumeRef = useRef(0.85);
+  const crossfadeSecRef = useRef(3);
+  const fadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const autoCrossfadeIdRef = useRef<string | null>(null);
+  const autoCrossfadeActiveRef = useRef(false);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -102,10 +109,50 @@ export default function PlayBar({
       if (window.localStorage.getItem("oto.playbarCollapsed") === "1") {
         setBarCollapsed(true);
       }
+      const savedCf = window.localStorage.getItem("oto.crossfadeSec");
+      if (savedCf !== null) {
+        const parsed = Number(savedCf);
+        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 8) {
+          crossfadeSecRef.current = parsed;
+        }
+      }
     } catch {
       // ignore
     }
+    const onCrossfadeChange = (ev: Event) => {
+      const val = Number((ev as CustomEvent<number>).detail);
+      if (Number.isFinite(val) && val >= 0 && val <= 8) {
+        crossfadeSecRef.current = val;
+      }
+    };
+    window.addEventListener("oto:crossfade", onCrossfadeChange);
+    return () => {
+      window.removeEventListener("oto:crossfade", onCrossfadeChange);
+      if (fadeTimerRef.current) {
+        clearInterval(fadeTimerRef.current);
+        fadeTimerRef.current = null;
+      }
+    };
   }, []);
+
+  const stopOtherDeck = (keepDeck: HTMLAudioElement | null) => {
+    if (fadeTimerRef.current) {
+      clearInterval(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+    for (const d of [deckARef.current, deckBRef.current]) {
+      if (d && d !== keepDeck) {
+        try {
+          d.pause();
+          d.volume = 0;
+          d.removeAttribute("src");
+          d.load();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  };
 
   const applyVolume = (nextRaw: number) => {
     const clamped = Math.min(1, Math.max(0, nextRaw));
@@ -544,19 +591,50 @@ export default function PlayBar({
       }
       retryCountRef.current = 0;
 
-      // Do NOT await setTimeout fadeOut before audio.play(): delaying play()
-      // across async timers expires Safari/Chrome user-gesture activation tokens.
-      swappingTrackRef.current = true;
-
       const resumeAt = pendingSeekRef.current ?? 0;
       const shouldPlay = pendingPlayRef.current ?? true;
       pendingSeekRef.current = null;
       pendingPlayRef.current = null;
 
+      const wasAutoCrossfade = autoCrossfadeActiveRef.current;
+      autoCrossfadeActiveRef.current = false;
+      autoCrossfadeIdRef.current = null;
+
+      const cfSec = crossfadeSecRef.current;
+      const canCrossfade =
+        shouldPlay &&
+        !isHidden &&
+        cfSec > 0 &&
+        !audio.paused &&
+        Boolean(audio.currentSrc) &&
+        audio.currentTime > 0.4 &&
+        resumeAt === 0;
+
+      const outgoingDeck = canCrossfade ? audio : null;
+      let targetDeck = audio;
+      if (outgoingDeck) {
+        const nextIdx: 0 | 1 = activeDeckRef.current === 0 ? 1 : 0;
+        const altDeck = nextIdx === 0 ? deckARef.current : deckBRef.current;
+        if (altDeck) {
+          activeDeckRef.current = nextIdx;
+          audioRef.current = altDeck;
+          targetDeck = altDeck;
+        }
+      }
+
+      swappingTrackRef.current = true;
+      if (fadeTimerRef.current) {
+        clearInterval(fadeTimerRef.current);
+        fadeTimerRef.current = null;
+      }
+      if (!outgoingDeck) {
+        stopOtherDeck(targetDeck);
+      }
+
       loadedSongIdRef.current = song.id;
       loadedSrcRef.current = song.src;
-      audio.src = song.src;
-      audio.load();
+      targetDeck.src = song.src;
+      targetDeck.load();
 
       if (resumeAt > 0) {
         pendingSeekRef.current = resumeAt;
@@ -568,25 +646,24 @@ export default function PlayBar({
       publishMetadata(song);
 
       if (!shouldPlay) {
-        audio.volume = targetVolume;
+        targetDeck.volume = targetVolume;
         swappingTrackRef.current = false;
         setPlaying(false);
         return;
       }
 
       const isTouch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
-      const skipFade = isHidden || isTouch;
-      audio.volume = skipFade ? targetVolume : Math.min(targetVolume, 0.2);
+      const fadeMs = outgoingDeck ? (wasAutoCrossfade ? cfSec * 1000 : Math.min(cfSec * 1000, 1400)) : 0;
+      targetDeck.volume = outgoingDeck ? 0.02 : isHidden || isTouch ? targetVolume : Math.min(targetVolume, 0.25);
 
       const attemptPlay = async (): Promise<void> => {
         try {
-          await audio.play();
+          await targetDeck.play();
         } catch (err) {
           const name = err instanceof Error ? err.name : '';
-          // Android Bluetooth A2DP sink switch often throws AbortError once; retry after 220ms
           if (name === 'AbortError' && !cancelled) {
             await new Promise((r) => setTimeout(r, 220));
-            if (!cancelled) await audio.play();
+            if (!cancelled) await targetDeck.play();
           } else {
             throw err;
           }
@@ -596,9 +673,9 @@ export default function PlayBar({
       try {
         await attemptPlay();
         swappingTrackRef.current = false;
-        if (resumeAt > 0 && audio.readyState >= 1 && Math.abs(audio.currentTime - resumeAt) > 1.5) {
+        if (resumeAt > 0 && targetDeck.readyState >= 1 && Math.abs(targetDeck.currentTime - resumeAt) > 1.5) {
           try {
-            audio.currentTime = resumeAt;
+            targetDeck.currentTime = resumeAt;
           } catch {
             pendingSeekRef.current = resumeAt;
           }
@@ -607,18 +684,52 @@ export default function PlayBar({
         setPlaying(true);
         publishMetadata(song);
         setPlaybackState('playing');
-        setPositionState(audio.currentTime, audio.duration || song.duration || 0);
-        if (!skipFade) {
+        setPositionState(targetDeck.currentTime, targetDeck.duration || song.duration || 0);
+
+        if (outgoingDeck && fadeMs > 0) {
+          const startTime = performance.now();
+          const outStartVol = outgoingDeck.volume || targetVolume;
+          fadeTimerRef.current = setInterval(() => {
+            if (cancelled) {
+              if (fadeTimerRef.current) clearInterval(fadeTimerRef.current);
+              fadeTimerRef.current = null;
+              return;
+            }
+            const tNorm = Math.min(1, (performance.now() - startTime) / fadeMs);
+            const ease = 0.5 - 0.5 * Math.cos(Math.PI * tNorm);
+            try {
+              targetDeck.volume = Math.min(1, Math.max(0, targetVolume * ease));
+              outgoingDeck.volume = Math.min(1, Math.max(0, outStartVol * (1 - ease)));
+            } catch {
+              /* ignore */
+            }
+            if (tNorm >= 1) {
+              if (fadeTimerRef.current) clearInterval(fadeTimerRef.current);
+              fadeTimerRef.current = null;
+              try {
+                outgoingDeck.pause();
+                outgoingDeck.volume = 0;
+                outgoingDeck.removeAttribute("src");
+                outgoingDeck.load();
+              } catch {
+                /* ignore */
+              }
+            }
+          }, 40);
+        } else if (!isHidden && !isTouch) {
           const steps = 6;
           for (let i = 1; i <= steps && !cancelled; i += 1) {
-            audio.volume = targetVolume * (0.2 + 0.8 * (i / steps));
+            targetDeck.volume = targetVolume * (0.25 + 0.75 * (i / steps));
             await new Promise((r) => setTimeout(r, 16));
           }
+          if (!cancelled) targetDeck.volume = targetVolume;
+        } else {
+          targetDeck.volume = targetVolume;
         }
-        if (!cancelled) audio.volume = targetVolume;
       } catch {
         swappingTrackRef.current = false;
-        audio.volume = targetVolume;
+        targetDeck.volume = targetVolume;
+        if (outgoingDeck) stopOtherDeck(targetDeck);
         if (!cancelled) {
           setPlaying(false);
           setPlaybackState('paused');
@@ -831,6 +942,7 @@ export default function PlayBar({
         }
         const audio = audioRef.current;
         audio?.pause();
+        stopOtherDeck(audio);
         setPlaying(false);
         setPlaybackState("paused");
         if (audio) setPositionState(audio.currentTime, audio.duration || stateRef.current.duration || 0);
@@ -872,6 +984,7 @@ export default function PlayBar({
     if (!audio) return;
     if (playing) {
       audio.pause();
+      stopOtherDeck(audio);
       setPlaying(false);
     } else {
       // Ensure src is loaded if a previous load was interrupted, errored, or deferred
@@ -1023,106 +1136,138 @@ export default function PlayBar({
       {shouldPreloadNext && nextTrack && (
         <audio preload="metadata" src={nextTrack.src} muted aria-hidden className="hidden" />
       )}
-      <audio
-        ref={audioRef}
-        // iOS will not begin playback promptly without preloading, and it drops
-        // a track that is swapped in without a loaded buffer.
-        preload="auto"
-        // Keeps playback going when the phone locks, and lets the OS treat this
-        // element as a music stream rather than inline media.
-        playsInline
-        onPlay={(e) => {
-          previewController.stop();
-          const el = e.currentTarget;
-          setPlaying(true);
-          setPlaybackState("playing");
-          if (stateRef.current.song) publishMetadata(stateRef.current.song);
-          setPositionState(el.currentTime, el.duration || stateRef.current.song?.duration || 0);
-        }}
-        onPause={(e) => {
-          if (swappingTrackRef.current) return;
-          const el = e.currentTarget;
-          setPlaying(false);
-          setPlaybackState("paused");
-          setPositionState(el.currentTime, el.duration || stateRef.current.song?.duration || 0);
-        }}
-        onTimeUpdate={(e) => {
-          const el = e.currentTarget;
-          if (scrubbingRef.current || el.seeking || performance.now() < seekLockUntilRef.current) return;
-          setProgress(el.currentTime);
-        }}
-        onDurationChange={(e) => {
-          const el = e.currentTarget;
-          if (Number.isFinite(el.duration) && el.duration > 0) {
-            setDuration(el.duration);
-          }
-          applyPendingSeek(el);
-        }}
-        onCanPlay={(e) => {
-          applyPendingSeek(e.currentTarget);
-        }}
-        onLoadedMetadata={(e) => {
-          const el = e.currentTarget;
-          const dur =
-            (Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0) ||
-            song?.duration ||
-            0;
-          if (dur > 0) setDuration(dur);
-          applyPendingSeek(el);
-          if (stateRef.current.song) publishMetadata(stateRef.current.song);
-          setPositionState(el.currentTime, dur);
-        }}
-        onSeeked={(e) => {
-          seekLockUntilRef.current = 0;
-          const el = e.currentTarget;
-          if (!scrubbingRef.current) setProgress(el.currentTime);
-          setPositionState(
-            el.currentTime,
-            (Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0) || stateRef.current.duration || 0,
-          );
-        }}
-        onError={(e) => {
-          const el = e.currentTarget;
-          const cur = stateRef.current.song;
-          if (!cur || !isActiveRef.current) return;
-          if (retryCountRef.current >= 2) {
+      {([0, 1] as const).map((deckIdx) => (
+        <audio
+          key={deckIdx}
+          ref={(el) => {
+            if (deckIdx === 0) deckARef.current = el;
+            else deckBRef.current = el;
+            if (activeDeckRef.current === deckIdx) audioRef.current = el;
+          }}
+          preload="auto"
+          playsInline
+          onPlay={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current) return;
+            previewController.stop();
+            setPlaying(true);
+            setPlaybackState("playing");
+            if (stateRef.current.song) publishMetadata(stateRef.current.song);
+            setPositionState(el.currentTime, el.duration || stateRef.current.song?.duration || 0);
+          }}
+          onPause={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current || swappingTrackRef.current) return;
             setPlaying(false);
-            return;
-          }
-          retryCountRef.current += 1;
-          const resumeAt = el.currentTime > 1 ? el.currentTime : progressRef.current;
-          if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-          retryTimerRef.current = setTimeout(() => {
-            retryTimerRef.current = null;
-            const audio = audioRef.current;
-            if (!audio || stateRef.current.song?.id !== cur.id) return;
-            if (resumeAt > 1) pendingSeekRef.current = resumeAt;
-            const sep = cur.src.includes("?") ? "&" : "?";
-            audio.src = `${cur.src}${sep}_retry=${retryCountRef.current}`;
-            audio.load();
-            void audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
-          }, 600 * retryCountRef.current);
-        }}
-        onEnded={() => {
-          if (sleepTimer.mode === "track") {
-            const audio = audioRef.current;
-            if (audio) audio.pause();
-            setPlaying(false);
-            onSleepTimerTriggered?.();
-            return;
-          }
-          if (repeat === "one") {
-            const audio = audioRef.current;
-            if (audio) {
-              audio.currentTime = 0;
-              setProgress(0);
-              void audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+            setPlaybackState("paused");
+            setPositionState(el.currentTime, el.duration || stateRef.current.song?.duration || 0);
+          }}
+          onTimeUpdate={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current) return;
+            if (scrubbingRef.current || el.seeking || performance.now() < seekLockUntilRef.current) return;
+            const curTime = el.currentTime;
+            setProgress(curTime);
+
+            const cfSec = crossfadeSecRef.current;
+            const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : stateRef.current.duration;
+            const isHidden = typeof document !== "undefined" && document.hidden;
+            if (
+              cfSec > 0 &&
+              !isHidden &&
+              !el.paused &&
+              dur > cfSec + 6 &&
+              repeat !== "one" &&
+              sleepTimer.mode !== "track" &&
+              stateRef.current.song &&
+              autoCrossfadeIdRef.current !== stateRef.current.song.id &&
+              queue.length > 1
+            ) {
+              const remaining = dur - curTime;
+              if (remaining > 0.2 && remaining <= cfSec) {
+                autoCrossfadeIdRef.current = stateRef.current.song.id;
+                autoCrossfadeActiveRef.current = true;
+                step(1);
+              }
             }
-            return;
-          }
-          step(1);
-        }}
-      />
+          }}
+          onDurationChange={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current) return;
+            if (Number.isFinite(el.duration) && el.duration > 0) {
+              setDuration(el.duration);
+            }
+            applyPendingSeek(el);
+          }}
+          onCanPlay={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current) return;
+            applyPendingSeek(el);
+          }}
+          onLoadedMetadata={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current) return;
+            const dur =
+              (Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0) ||
+              song?.duration ||
+              0;
+            if (dur > 0) setDuration(dur);
+            applyPendingSeek(el);
+            if (stateRef.current.song) publishMetadata(stateRef.current.song);
+            setPositionState(el.currentTime, dur);
+          }}
+          onSeeked={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current) return;
+            seekLockUntilRef.current = 0;
+            if (!scrubbingRef.current) setProgress(el.currentTime);
+            setPositionState(
+              el.currentTime,
+              (Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0) || stateRef.current.duration || 0,
+            );
+          }}
+          onError={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current) return;
+            const cur = stateRef.current.song;
+            if (!cur || !isActiveRef.current) return;
+            if (retryCountRef.current >= 2) {
+              setPlaying(false);
+              return;
+            }
+            retryCountRef.current += 1;
+            const resumeAt = el.currentTime > 1 ? el.currentTime : progressRef.current;
+            if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+            retryTimerRef.current = setTimeout(() => {
+              retryTimerRef.current = null;
+              const audio = audioRef.current;
+              if (!audio || stateRef.current.song?.id !== cur.id) return;
+              if (resumeAt > 1) pendingSeekRef.current = resumeAt;
+              const sep = cur.src.includes("?") ? "&" : "?";
+              audio.src = `${cur.src}${sep}_retry=${retryCountRef.current}`;
+              audio.load();
+              void audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+            }, 600 * retryCountRef.current);
+          }}
+          onEnded={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current) return;
+            if (sleepTimer.mode === "track") {
+              el.pause();
+              setPlaying(false);
+              onSleepTimerTriggered?.();
+              return;
+            }
+            if (repeat === "one") {
+              el.currentTime = 0;
+              setProgress(0);
+              void el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+              return;
+            }
+            step(1);
+          }}
+        />
+      ))}
 
       {barCollapsed ? (
         <div className="oto-glass pointer-events-auto relative hidden md:flex h-[52px] max-w-[290px] items-center gap-2 overflow-hidden rounded-full pl-2 pr-2.5 shadow-2xl">

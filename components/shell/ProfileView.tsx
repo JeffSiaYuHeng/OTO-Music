@@ -78,6 +78,21 @@ function inviteUrlFor(token: string): string {
 
 export default function ProfileView({ onBack }: { onBack?: () => void }) {
   const { t, lang, setLang } = useLanguage();
+  const [crossfadeSec, setCrossfadeSec] = useState<number>(() => {
+    if (typeof window === 'undefined') return 3;
+    try {
+      const v = window.localStorage.getItem('oto.crossfadeSec');
+      if (v !== null && Number.isFinite(Number(v))) return Number(v);
+    } catch {}
+    return 3;
+  });
+  function updateCrossfade(sec: number) {
+    setCrossfadeSec(sec);
+    try {
+      window.localStorage.setItem('oto.crossfadeSec', String(sec));
+    } catch {}
+    window.dispatchEvent(new CustomEvent('oto:crossfade', { detail: sec }));
+  }
   const { isStandalone, installed, triggerInstall } = usePwaInstall();
   const {
     stats: offlineStats,
@@ -449,6 +464,34 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
             {error}
           </p>
         )}
+
+        {/* Playback Crossfade Setting */}
+        <div className="mb-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="t-title-3 font-semibold">Crossfade</h2>
+              <p className="t-caption mt-0.5 text-label-3">
+                Smoothly blend the end of one song into the next (foreground playback)
+              </p>
+            </div>
+            <div className="inline-flex rounded-full bg-surface-2 p-1">
+              {[0, 3, 5].map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => updateCrossfade(sec)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                    crossfadeSec === sec
+                      ? 'bg-[var(--tint)] text-white'
+                      : 'text-label-2 hover:text-label'
+                  }`}
+                >
+                  {sec === 0 ? 'Off' : `${sec}s`}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
 
         {/* PWA One-Click App Install Card */}
         <div className="mb-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
