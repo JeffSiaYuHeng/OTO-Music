@@ -84,7 +84,8 @@ export function useActiveDevice() {
         }
         await refresh();
       } catch {
-        /* ignore */
+        // Offline or transient network blip: never trap the player in ready=false
+        if (!cancelled) setReady(true);
       }
     };
     void register();
@@ -136,13 +137,18 @@ export function useActiveDevice() {
     }
   }, [deviceId, authed, refresh]);
 
+  const activeOnlineOther =
+    activeId !== null &&
+    activeId !== deviceId &&
+    devices.some((d) => d.id === activeId && d.online);
+
   return {
     deviceId,
     devices,
     activeId,
     claim,
-    /** No active device yet means this one may play. */
-    isPlayer: ready && (activeId === null || activeId === deviceId),
+    /** Play locally if no other online device currently holds active playback. */
+    isPlayer: ready && !activeOnlineOther,
     transferTo,
     refresh,
   };

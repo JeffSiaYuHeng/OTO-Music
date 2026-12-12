@@ -477,6 +477,10 @@ export default function PlayBar({
    *     Apple Music rather than a page reload.
    */
   const swappingTrackRef = useRef(false);
+  const loadedSongIdRef = useRef<string | null>(null);
+  const loadedSrcRef = useRef<string | null>(null);
+  const retryCountRef = useRef(0);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -489,40 +493,75 @@ export default function PlayBar({
     // timer loops. Swap immediately with zero delay in the background.
     const isHidden = typeof document !== 'undefined' && document.hidden;
 
-    const fadeOut = async () => {
-      if (isHidden || audio.paused) return;
-      const steps = 6;
-      for (let i = steps; i > 0 && !cancelled; i -= 1) {
-        audio.volume = targetVolume * (i / steps);
-        await new Promise((r) => setTimeout(r, 18));
-      }
-    };
-
     const load = async () => {
       // A remote device never touches the audio element; it just reflects state.
       if (!isPlayer) {
-        setProgress(0);
-        setDuration(song.duration || 0);
+        if (loadedSongIdRef.current !== song.id) {
+          setProgress(0);
+          setDuration(song.duration || 0);
+        }
         return;
       }
+
+      // CRITICAL: If `isPlayer` flickered (e.g. heartbeat / wake / tab switch)
+      // while the EXACT SAME song is already loaded on `<audio>`, NEVER reload
+      // `audio.src` and NEVER reset `audio.currentTime` back to 0!
+      const alreadyLoadedSameSong =
+        loadedSongIdRef.current === song.id &&
+        loadedSrcRef.current === song.src &&
+        Boolean(audio.src);
+
+      if (alreadyLoadedSameSong) {
+        const explicitSeek = pendingSeekRef.current;
+        const explicitPlay = pendingPlayRef.current;
+        pendingSeekRef.current = null;
+        pendingPlayRef.current = null;
+        if (explicitSeek !== null && Math.abs(audio.currentTime - explicitSeek) > 1.5) {
+          if (audio.readyState >= 1 && audio.seekable.length > 0) {
+            try {
+              audio.currentTime = explicitSeek;
+              setProgress(explicitSeek);
+            } catch {
+              pendingSeekRef.current = explicitSeek;
+            }
+          } else {
+            pendingSeekRef.current = explicitSeek;
+          }
+        }
+        if (explicitPlay === true && audio.paused) {
+          audio.volume = targetVolume;
+          void audio.play().then(() => setPlaying(true)).catch(() => {});
+        } else if (explicitPlay === false && !audio.paused) {
+          audio.pause();
+          setPlaying(false);
+        }
+        return;
+      }
+
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+      retryCountRef.current = 0;
+
+      // Do NOT await setTimeout fadeOut before audio.play(): delaying play()
+      // across async timers expires Safari/Chrome user-gesture activation tokens.
       swappingTrackRef.current = true;
-      await fadeOut();
-      if (cancelled) {
-        swappingTrackRef.current = false;
-        return;
-      }
 
       const resumeAt = pendingSeekRef.current ?? 0;
       const shouldPlay = pendingPlayRef.current ?? true;
       pendingSeekRef.current = null;
       pendingPlayRef.current = null;
 
+      loadedSongIdRef.current = song.id;
+      loadedSrcRef.current = song.src;
       audio.src = song.src;
+      audio.load();
+
       if (resumeAt > 0) {
-        audio.currentTime = resumeAt;
+        pendingSeekRef.current = resumeAt;
         setProgress(resumeAt);
       } else {
-        audio.currentTime = 0;
         setProgress(0);
       }
       setDuration(song.duration || 0);
@@ -535,14 +574,18 @@ export default function PlayBar({
         return;
       }
 
-      audio.volume = isHidden ? targetVolume : 0;
+      audio.volume = isHidden ? targetVolume : Math.min(targetVolume, 0.2);
 
       try {
         // `play()` resolves once playback has actually begun.
         await audio.play();
         swappingTrackRef.current = false;
-        if (resumeAt > 0 && Math.abs(audio.currentTime - resumeAt) > 1.5) {
-          audio.currentTime = resumeAt;
+        if (resumeAt > 0 && audio.readyState >= 1 && Math.abs(audio.currentTime - resumeAt) > 1.5) {
+          try {
+            audio.currentTime = resumeAt;
+          } catch {
+            pendingSeekRef.current = resumeAt;
+          }
         }
         if (cancelled) return;
         setPlaying(true);
@@ -550,15 +593,16 @@ export default function PlayBar({
         setPlaybackState('playing');
         setPositionState(audio.currentTime, audio.duration || song.duration || 0);
         if (!isHidden) {
-          const steps = 8;
+          const steps = 6;
           for (let i = 1; i <= steps && !cancelled; i += 1) {
-            audio.volume = targetVolume * (i / steps);
-            await new Promise((r) => setTimeout(r, 18));
+            audio.volume = targetVolume * (0.2 + 0.8 * (i / steps));
+            await new Promise((r) => setTimeout(r, 16));
           }
         }
         if (!cancelled) audio.volume = targetVolume;
       } catch {
         swappingTrackRef.current = false;
+        audio.volume = targetVolume;
         if (!cancelled) setPlaying(false);
       }
     };
@@ -770,6 +814,14 @@ export default function PlayBar({
       audio.pause();
       setPlaying(false);
     } else {
+      // Ensure src is loaded if a previous load was interrupted or deferred
+      if (!audio.src && song.src) {
+        loadedSongIdRef.current = song.id;
+        loadedSrcRef.current = song.src;
+        audio.src = song.src;
+        audio.load();
+      }
+      audio.volume = volume;
       void audio
         .play()
         .then(() => setPlaying(true))
@@ -962,6 +1014,28 @@ export default function PlayBar({
             el.currentTime,
             (Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0) || stateRef.current.duration || 0,
           );
+        }}
+        onError={(e) => {
+          const el = e.currentTarget;
+          const cur = stateRef.current.song;
+          if (!cur || !isActiveRef.current) return;
+          if (retryCountRef.current >= 2) {
+            setPlaying(false);
+            return;
+          }
+          retryCountRef.current += 1;
+          const resumeAt = el.currentTime > 1 ? el.currentTime : progressRef.current;
+          if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+          retryTimerRef.current = setTimeout(() => {
+            retryTimerRef.current = null;
+            const audio = audioRef.current;
+            if (!audio || stateRef.current.song?.id !== cur.id) return;
+            if (resumeAt > 1) pendingSeekRef.current = resumeAt;
+            const sep = cur.src.includes("?") ? "&" : "?";
+            audio.src = `${cur.src}${sep}_retry=${retryCountRef.current}`;
+            audio.load();
+            void audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+          }, 600 * retryCountRef.current);
         }}
         onEnded={() => {
           if (sleepTimer.mode === "track") {

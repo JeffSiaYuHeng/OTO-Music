@@ -190,10 +190,15 @@ self.addEventListener('fetch', (event) => {
     const canonicalAudioKey = `${url.origin}${url.pathname}`;
     event.respondWith(
       (async () => {
-        const cache = await caches.open(AUDIO_CACHE);
-        const cached = await cache.match(canonicalAudioKey);
-        if (cached) {
-          return serveOfflineAudio(request, cached);
+        try {
+          const cache = await caches.open(AUDIO_CACHE);
+          const cached = await cache.match(canonicalAudioKey);
+          if (cached) {
+            const res = await serveOfflineAudio(request, cached);
+            if (res.status !== 416 || !navigator.onLine) return res;
+          }
+        } catch {
+          // Fall through to live network if offline cache read fails
         }
         return fetch(request);
       })(),
