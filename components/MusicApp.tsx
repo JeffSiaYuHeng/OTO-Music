@@ -682,7 +682,12 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
 
   const missingBinaries = Object.entries(binaries).filter(([, v]) => !v).map(([k]) => k);
   const activeDownloadCount = tasks.filter(
-    (t) => t.status === "queued" || t.status === "running" || t.status === "downloading" || t.status === "tagging",
+    (t) =>
+      t.status === "queued" ||
+      t.status === "running" ||
+      t.status === "downloading" ||
+      t.status === "tagging" ||
+      t.status === "needs_selection",
   ).length;
   const downloadActive = activeDownloadCount > 0;
 

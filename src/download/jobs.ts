@@ -5,13 +5,14 @@ import { newTaskId } from '../core/ids';
 import { DOWNLOAD_QUEUE_FILE, MAX_CONCURRENT_DOWNLOADS } from '../core/config';
 import { DEFAULT_ADMIN_ID, getUserScope } from '../core/users';
 import type { DownloadTask, TaskStatus } from '../core/types';
-import { runDownloadPipeline } from './pipeline';
+import { NeedsSelectionError, runDownloadPipeline } from './pipeline';
 import { detectInputType } from './ytdlp';
 import { regenerateCatalog } from '../library/catalog';
 
 interface InternalTask extends DownloadTask {
   userId: string;
   expectedDuration?: number;
+  directUrl?: string;
 }
 
 interface PersistedQueueEntry {
@@ -19,12 +20,13 @@ interface PersistedQueueEntry {
   userId: string;
   query: string;
   expectedDuration?: number;
+  directUrl?: string;
   priority?: boolean;
   wasRunning?: boolean;
   createdAt: number;
 }
 
-const ACTIVE_STATUSES = new Set<TaskStatus>(['queued', 'running', 'downloading', 'tagging']);
+const ACTIVE_STATUSES = new Set<TaskStatus>(['queued', 'running', 'downloading', 'tagging', 'needs_selection']);
 
 const tasks = new Map<string, InternalTask>();
 const queue: string[] = [];
@@ -74,6 +76,7 @@ function toPublicTask(t: InternalTask): DownloadTask {
     ...(t.error !== undefined ? { error: t.error } : {}),
     ...(t.priority ? { priority: true } : {}),
     ...(idx >= 0 ? { queuePosition: idx + 1 } : {}),
+    ...(t.candidates && t.candidates.length > 0 ? { candidates: t.candidates } : {}),
     createdAt: t.createdAt,
     updatedAt: t.updatedAt,
   };
@@ -94,6 +97,7 @@ function schedulePersist(): void {
         userId: t.userId,
         query: t.query,
         expectedDuration: t.expectedDuration,
+        directUrl: t.directUrl,
         priority: t.priority,
         wasRunning: true,
         createdAt: t.createdAt,
@@ -111,6 +115,7 @@ function schedulePersist(): void {
       userId: t.userId,
       query: t.query,
       expectedDuration: t.expectedDuration,
+      directUrl: t.directUrl,
       priority: t.priority,
       wasRunning: false,
       createdAt: t.createdAt,
@@ -171,6 +176,7 @@ export function restorePersistedQueue(): number {
         ...(entry.expectedDuration && entry.expectedDuration > 0
           ? { expectedDuration: entry.expectedDuration }
           : {}),
+        ...(entry.directUrl ? { directUrl: entry.directUrl } : {}),
       };
       tasks.set(id, task);
       queue.push(id);
@@ -223,9 +229,10 @@ export function listTasks(userId?: string): DownloadTask[] {
   restorePersistedQueue();
   const rank = (s: TaskStatus): number => {
     if (s === 'downloading' || s === 'running' || s === 'tagging') return 0;
-    if (s === 'queued') return 1;
-    if (s === 'error') return 2;
-    return 3;
+    if (s === 'needs_selection') return 1;
+    if (s === 'queued') return 2;
+    if (s === 'error') return 3;
+    return 4;
   };
   return [...tasks.values()]
     .filter((t) => (!userId ? true : t.userId === userId))
@@ -246,10 +253,10 @@ export function cancelTask(id: string, userId?: string): boolean {
   const task = tasks.get(id);
   if (!task) return false;
   if (userId && task.userId !== userId) return false;
-  if (task.status === 'queued') {
+  if (task.status === 'queued' || task.status === 'needs_selection') {
     const idx = queue.indexOf(id);
     if (idx !== -1) queue.splice(idx, 1);
-    patch(id, { status: 'cancelled', priority: false, message: 'Cancelled before start' });
+    patch(id, { status: 'cancelled', priority: false, candidates: undefined, message: 'Cancelled before start' });
     schedulePersist();
     return true;
   }
@@ -272,6 +279,49 @@ export function prioritizeTask(id: string, userId?: string): DownloadTask | null
   queue.unshift(id);
   patch(id, { priority: true, message: 'Prioritized — next in queue' });
   schedulePersist();
+  return toPublicTask(tasks.get(id)!);
+}
+
+/**
+ * Resolve a `needs_selection` (or failed/cancelled) task by binding it to the
+ * exact candidate URL chosen by the user and moving it to the front of the queue.
+ */
+export function selectTaskCandidate(
+  id: string,
+  candidateUrl: string,
+  userId?: string,
+  options?: { priority?: boolean },
+): DownloadTask | null {
+  restorePersistedQueue();
+  const task = tasks.get(id);
+  if (!task) return null;
+  if (userId && task.userId !== userId) return null;
+  const url = candidateUrl.trim();
+  if (!/^https?:\/\//i.test(url)) return null;
+  if (task.status !== 'needs_selection' && task.status !== 'error' && task.status !== 'cancelled') {
+    return null;
+  }
+
+  const priority = options?.priority ?? true;
+  patch(id, {
+    status: 'queued',
+    directUrl: url,
+    candidates: undefined,
+    error: undefined,
+    progress: 0,
+    speed: '',
+    eta: '',
+    priority,
+    message: priority ? 'Source selected — downloading next' : 'Source selected — queued',
+  });
+
+  const existingIdx = queue.indexOf(id);
+  if (existingIdx !== -1) queue.splice(existingIdx, 1);
+  if (priority) queue.unshift(id);
+  else queue.push(id);
+
+  schedulePersist();
+  void pump();
   return toPublicTask(tasks.get(id)!);
 }
 
@@ -352,13 +402,19 @@ export function enqueueDownloadWithStatus(
   query: string,
   expectedDuration?: number,
   userId: string = DEFAULT_ADMIN_ID,
-  options?: { priority?: boolean },
+  options?: { priority?: boolean; directUrl?: string },
 ): { task: DownloadTask; alreadyQueued: boolean } {
   restorePersistedQueue();
 
   // Hard backend deduplication: never create a second active task for the same query
   const existing = findActiveTask(query, userId);
   if (existing) {
+    if (options?.directUrl && existing.status === 'needs_selection') {
+      const selected = selectTaskCandidate(existing.id, options.directUrl, userId, {
+        priority: options.priority ?? true,
+      });
+      if (selected) return { task: selected, alreadyQueued: false };
+    }
     if (options?.priority && existing.status === 'queued') {
       const bumped = prioritizeTask(existing.id, userId);
       if (bumped) return { task: bumped, alreadyQueued: true };
@@ -383,6 +439,7 @@ export function enqueueDownloadWithStatus(
     priority,
     createdAt: now,
     updatedAt: now,
+    ...(options?.directUrl ? { directUrl: options.directUrl.trim() } : {}),
   };
   if (expectedDuration && expectedDuration > 0) {
     task.expectedDuration = expectedDuration;
@@ -403,7 +460,7 @@ export function enqueueDownload(
   query: string,
   expectedDuration?: number,
   userId: string = DEFAULT_ADMIN_ID,
-  options?: { priority?: boolean },
+  options?: { priority?: boolean; directUrl?: string },
 ): DownloadTask {
   return enqueueDownloadWithStatus(query, expectedDuration, userId, options).task;
 }
@@ -449,6 +506,7 @@ async function execute(id: string): Promise<void> {
       },
       task.expectedDuration,
       scope,
+      { directUrl: task.directUrl },
     );
 
     const mismatch = result.verification && !result.verification.ok;
@@ -456,6 +514,7 @@ async function execute(id: string): Promise<void> {
       status: 'done',
       progress: 100,
       priority: false,
+      candidates: undefined,
       filename: result.filename,
       message: mismatch
         ? `Saved as ${result.filename} — check: ${result.verification!.problems.join('; ')}`
@@ -466,6 +525,20 @@ async function execute(id: string): Promise<void> {
 
     void regenerateCatalog(scope).catch(() => {});
   } catch (error) {
+    if (error instanceof NeedsSelectionError) {
+      patch(id, {
+        status: 'needs_selection',
+        priority: false,
+        progress: 0,
+        speed: '',
+        eta: '',
+        error: undefined,
+        candidates: error.candidates.slice(0, 8),
+        message: 'Multiple sources found — tap to choose',
+      });
+      schedulePersist();
+      return;
+    }
     patch(id, {
       status: 'error',
       priority: false,

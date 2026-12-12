@@ -1,4 +1,24 @@
-export type TaskStatus = 'queued' | 'running' | 'downloading' | 'tagging' | 'done' | 'error' | 'cancelled';
+export type TaskStatus =
+  | 'queued'
+  | 'running'
+  | 'downloading'
+  | 'tagging'
+  | 'needs_selection'
+  | 'done'
+  | 'error'
+  | 'cancelled';
+
+export interface DownloadCandidate {
+  id: string;
+  title: string;
+  uploader: string;
+  duration: number;
+  thumbnail: string;
+  url: string;
+  source: 'youtube' | 'soundcloud';
+  score: number;
+  recommended?: boolean;
+}
 
 export interface DownloadTask {
   id: string;
@@ -14,6 +34,7 @@ export interface DownloadTask {
   error?: string;
   priority?: boolean;
   queuePosition?: number;
+  candidates?: DownloadCandidate[];
   createdAt: number;
   updatedAt: number;
 }

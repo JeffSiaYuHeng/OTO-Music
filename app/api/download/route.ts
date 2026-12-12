@@ -12,6 +12,7 @@ export const POST = withAuth(async ({ req, user, scope }) => {
     force?: boolean;
     duration?: number;
     priority?: boolean;
+    directUrl?: string;
   };
   const query = (body.query ?? '').trim();
   if (!query) return jsonError('query is required', 400);
@@ -24,6 +25,7 @@ export const POST = withAuth(async ({ req, user, scope }) => {
 
   const { task, alreadyQueued } = enqueueDownloadWithStatus(query, body.duration, user.id, {
     priority: Boolean(body.priority),
+    directUrl: body.directUrl,
   });
   return jsonOk({ duplicates: {}, task, alreadyQueued });
 });

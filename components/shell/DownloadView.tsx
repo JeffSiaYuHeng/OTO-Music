@@ -6,6 +6,8 @@ import { previewController, type PreviewSnapshot } from "@/lib/preview-player";
 import { useLanguage } from "@/lib/i18n";
 import { useToast } from "../Toast";
 import type { DownloadTask } from "../types";
+import type { DownloadCandidate } from "@/src/core/types";
+import SourcePickerModal from "./SourcePickerModal";
 
 interface SearchResult {
   id: string;
@@ -35,7 +37,13 @@ interface DownloadViewProps {
 type Mode = "search" | "url" | "status";
 type StatusFilter = "all" | "active" | "done" | "failed";
 
-const ACTIVE_STATUSES = new Set<DownloadTask["status"]>(["queued", "running", "downloading", "tagging"]);
+const ACTIVE_STATUSES = new Set<DownloadTask["status"]>([
+  "queued",
+  "running",
+  "downloading",
+  "tagging",
+  "needs_selection",
+]);
 
 const STATUS_META: Record<
   DownloadTask["status"],
@@ -63,6 +71,12 @@ const STATUS_META: Record<
     label: "Tagging",
     badgeCls: "bg-[color-mix(in_srgb,var(--info)_18%,transparent)] text-[var(--info)] border-[color-mix(in_srgb,var(--info)_35%,transparent)]",
     dotCls: "bg-[var(--info)] animate-pulse",
+    active: true,
+  },
+  needs_selection: {
+    label: "Choose Source",
+    badgeCls: "bg-[color-mix(in_srgb,var(--warning)_20%,transparent)] text-[var(--warning)] border-[color-mix(in_srgb,var(--warning)_40%,transparent)]",
+    dotCls: "bg-[var(--warning)] animate-pulse",
     active: true,
   },
   done: {
@@ -113,6 +127,15 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   const [rawQuery, setRawQuery] = useState("");
   const [urlBusy, setUrlBusy] = useState(false);
   const [dupes, setDupes] = useState<{ query: string; matches: DuplicateMatch[] } | null>(null);
+  const [sourcePicker, setSourcePicker] = useState<{
+    kind: "search" | "task";
+    title: string;
+    query: string;
+    expectedDuration?: number;
+    searchItem?: SearchResult;
+    task?: DownloadTask;
+    initialCandidates?: DownloadCandidate[];
+  } | null>(null);
   const inFlightDownloadRef = useRef<Set<string>>(new Set());
   const inFlightActionRef = useRef<Set<string>>(new Set());
   const urlTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -155,6 +178,8 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
       if (t.status === "queued") {
         queued += 1;
         active += 1;
+      } else if (t.status === "needs_selection") {
+        active += 1;
       } else if (t.status === "downloading" || t.status === "running" || t.status === "tagging") {
         downloading += 1;
         active += 1;
@@ -174,9 +199,10 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   const filteredTasks = useMemo(() => {
     const rank = (s: DownloadTask["status"]) => {
       if (s === "downloading" || s === "running" || s === "tagging") return 0;
-      if (s === "queued") return 1;
-      if (s === "error") return 2;
-      return 3;
+      if (s === "needs_selection") return 1;
+      if (s === "queued") return 2;
+      if (s === "error") return 3;
+      return 4;
     };
     const ordered = [...tasks].sort((a, b) => {
       const ra = rank(a.status);
@@ -219,9 +245,12 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
     });
   }
 
-  async function enqueueItem(item: SearchResult, force = false, priority = false) {
+  async function enqueueItem(item: SearchResult, force = false, priority = false, directUrl?: string) {
     const normKey = item.query.trim().toLowerCase().replace(/\s+/g, " ");
-    if (inFlightDownloadRef.current.has(normKey) || queuedIds[item.id] || activeQuerySet.has(normKey)) {
+    if (
+      !directUrl &&
+      (inFlightDownloadRef.current.has(normKey) || queuedIds[item.id] || activeQuerySet.has(normKey))
+    ) {
       return;
     }
     inFlightDownloadRef.current.add(normKey);
@@ -233,7 +262,13 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
         alreadyQueued?: boolean;
       }>("/api/download", {
         method: "POST",
-        body: JSON.stringify({ query: item.query, duration: item.duration || undefined, force, priority }),
+        body: JSON.stringify({
+          query: item.query,
+          duration: item.duration || undefined,
+          force,
+          priority,
+          directUrl,
+        }),
       });
       if (Object.keys(result.duplicates || {}).length > 0 && !force) {
         toast(`Already in library: ${item.title}`, "warning");
@@ -241,6 +276,8 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
       }
       if (result.alreadyQueued) {
         toast(t("dl.alreadyQueued", { title: item.title }), "info");
+      } else if (directUrl) {
+        toast(t("dl.sourceSelectedToast"), "success");
       } else {
         toast(`Queued: ${item.title}`, "success");
       }
@@ -250,6 +287,30 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
       setQueuedIds((p) => ({ ...p, [item.id]: false }));
     } finally {
       inFlightDownloadRef.current.delete(normKey);
+    }
+  }
+
+  async function selectSourceForTask(task: DownloadTask, candidate: DownloadCandidate) {
+    const lockKey = `select:${task.id}`;
+    if (inFlightActionRef.current.has(lockKey)) return;
+    inFlightActionRef.current.add(lockKey);
+    setBusyTaskIds((p) => ({ ...p, [task.id]: true }));
+    try {
+      await api(`/api/tasks/${encodeURIComponent(task.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ action: "select", url: candidate.url, priority: true }),
+      });
+      toast(t("dl.sourceSelectedToast"), "success");
+      onRefreshTasks();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Failed to select source", "error");
+    } finally {
+      inFlightActionRef.current.delete(lockKey);
+      setBusyTaskIds((p) => {
+        const next = { ...p };
+        delete next[task.id];
+        return next;
+      });
     }
   }
 
@@ -654,13 +715,31 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                               {t("dl.statusQueued")} →
                             </button>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => void enqueueItem(item)}
-                              className="press shrink-0 rounded-full bg-[var(--tint)] px-3.5 py-1.5 text-xs font-semibold text-white hover:brightness-110 sm:px-4"
-                            >
-                              + {t("dl.downloadBtn")}
-                            </button>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSourcePicker({
+                                    kind: "search",
+                                    title: `${item.artist} — ${item.title}`,
+                                    query: item.query,
+                                    expectedDuration: item.duration || undefined,
+                                    searchItem: item,
+                                  })
+                                }
+                                title={t("dl.chooseSourceTitle")}
+                                className="press rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1.5 text-xs font-medium text-white/80 hover:bg-white/[0.14] hover:text-white"
+                              >
+                                {t("dl.chooseSource")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void enqueueItem(item)}
+                                className="press shrink-0 rounded-full bg-[var(--tint)] px-3.5 py-1.5 text-xs font-semibold text-white hover:brightness-110 sm:px-4"
+                              >
+                                + {t("dl.downloadBtn")}
+                              </button>
+                            </div>
                           )}
                         </div>
 
@@ -968,6 +1047,28 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                           </p>
 
                           <div className="flex shrink-0 items-center gap-2">
+                            {(task.status === "needs_selection" || task.status === "error") && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  setSourcePicker({
+                                    kind: "task",
+                                    title: task.query,
+                                    query: task.query,
+                                    task,
+                                    initialCandidates: task.candidates,
+                                  })
+                                }
+                                className={`press rounded-full px-3 py-1 text-[12px] font-semibold disabled:opacity-40 ${
+                                  task.status === "needs_selection"
+                                    ? "bg-[var(--warning)] text-black hover:brightness-110"
+                                    : "border border-[var(--warning)]/45 bg-[var(--warning)]/15 text-[var(--warning)] hover:bg-[var(--warning)]/25"
+                                }`}
+                              >
+                                {t("dl.selectSourceBtn")}
+                              </button>
+                            )}
                             {task.status === "queued" && (task.queuePosition ?? 99) > 1 && (
                               <button
                                 type="button"
@@ -1015,6 +1116,23 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
           )}
         </div>
       </div>
+
+      {sourcePicker && (
+        <SourcePickerModal
+          title={sourcePicker.title}
+          query={sourcePicker.query}
+          expectedDuration={sourcePicker.expectedDuration}
+          initialCandidates={sourcePicker.initialCandidates}
+          onClose={() => setSourcePicker(null)}
+          onSelect={async (candidate) => {
+            if (sourcePicker.kind === "task" && sourcePicker.task) {
+              await selectSourceForTask(sourcePicker.task, candidate);
+            } else if (sourcePicker.kind === "search" && sourcePicker.searchItem) {
+              await enqueueItem(sourcePicker.searchItem, false, true, candidate.url);
+            }
+          }}
+        />
+      )}
     </section>
   );
 }

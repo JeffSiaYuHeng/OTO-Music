@@ -14,6 +14,54 @@ import {
   listTasks,
   _resetQueueForTests,
 } from '../src/download/jobs';
+import { scoreCandidate } from '../src/download/candidates';
+
+test('scoreCandidate prefers official audio with matching duration over cover/preview', () => {
+  const query = 'Jay Chou - 晴天';
+  const official = scoreCandidate(
+    {
+      id: '1',
+      title: '晴天',
+      uploader: 'Jay Chou - Topic',
+      duration: 269,
+      thumbnail: '',
+      url: 'https://www.youtube.com/watch?v=1',
+      source: 'youtube',
+    },
+    query,
+    269,
+  );
+  const cover = scoreCandidate(
+    {
+      id: '2',
+      title: '晴天 (Acoustic Cover 翻唱)',
+      uploader: 'Random Cover Channel',
+      duration: 260,
+      thumbnail: '',
+      url: 'https://www.youtube.com/watch?v=2',
+      source: 'youtube',
+    },
+    query,
+    269,
+  );
+  const preview = scoreCandidate(
+    {
+      id: '3',
+      title: 'Jay Chou - 晴天',
+      uploader: 'SoundCloud User',
+      duration: 30,
+      thumbnail: '',
+      url: 'https://soundcloud.com/x/y',
+      source: 'soundcloud',
+    },
+    query,
+    269,
+  );
+
+  assert.ok(official > cover, `expected official (${official}) > cover (${cover})`);
+  assert.ok(official >= 52, `expected official (${official}) >= 52`);
+  assert.ok(preview < 20, `expected 30s preview (${preview}) < 20`);
+});
 
 test('normalizeQueryKey strips YouTube tracking params and whitespace', () => {
   assert.equal(

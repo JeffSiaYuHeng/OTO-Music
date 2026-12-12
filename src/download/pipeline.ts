@@ -5,10 +5,24 @@ import { DEFAULT_SCOPE, type UserScope } from '../core/users';
 import { safeJoin } from '../core/path-guard';
 import { resolveMetadata } from '../providers/index';
 import { cleanYoutubeTitle, containsChinese, sanitizeFilename, splitArtistTitle } from '../core/text';
-import { downloadTrack, detectInputType, type ProgressEvent } from './ytdlp';
+import type { DownloadCandidate } from '../core/types';
+import { downloadTrack, detectInputType, type ProgressEvent, type YtDlpResult } from './ytdlp';
+import { resolveSpotifyTrack, searchCandidates } from './candidates';
 import { deriveFilename, writeTags } from './tagger';
 import { verifyDownload, type VerifyResult } from './verify';
 import { prewarmCoverThumbs } from '../library/thumbs';
+
+export class NeedsSelectionError extends Error {
+  readonly candidates: DownloadCandidate[];
+  readonly resolvedQuery?: string;
+
+  constructor(candidates: DownloadCandidate[], resolvedQuery?: string, message?: string) {
+    super(message || 'Multiple or uncertain sources found — please choose one');
+    this.name = 'NeedsSelectionError';
+    this.candidates = candidates;
+    this.resolvedQuery = resolvedQuery;
+  }
+}
 
 export interface PipelineResult {
   filename: string;
@@ -76,55 +90,114 @@ export async function runDownloadPipeline(
   onProgress: (e: ProgressEvent) => void,
   expectedDuration?: number,
   scope: UserScope = DEFAULT_SCOPE,
+  options?: { directUrl?: string },
 ): Promise<PipelineResult> {
-  /**
-   * Reject obvious mismatches *before* the file is accepted, so downloadTrack
-   * can try another query form or source. The full comparison happens later
-   * (after tags are resolved); this gate only needs the cheap signals, and the
-   * expected duration is by far the strongest.
-   */
+  const directUrl = options?.directUrl?.trim() || '';
+  const isSpotifyUrl = !directUrl && inputType === 'spotify';
+  let effectiveQuery = query.trim();
+  let effectiveInputType = inputType;
+
+  if (isSpotifyUrl) {
+    onProgress({ message: 'Resolving Spotify track…' });
+    const resolved = await resolveSpotifyTrack(effectiveQuery);
+    if (!resolved?.query) {
+      throw new Error('Could not resolve Spotify link — try searching by song title or pasting a YouTube URL');
+    }
+    effectiveQuery = resolved.query;
+    effectiveInputType = 'text';
+    onProgress({ message: `Resolved Spotify: ${effectiveQuery}` });
+  }
+
   const isDirectUrl =
-    inputType === 'youtube' || inputType === 'spotify' || /^https?:\/\//i.test(query.trim());
-  const expectedTitle = isDirectUrl ? '' : splitArtistTitle(query.trim()).title || query.trim();
-  const source = await downloadTrack(
-    query,
-    inputType,
-    onProgress,
-    isDirectUrl
-      ? undefined
-      : {
-          validate: (candidate) => {
-            const check = verifyDownload(
-              { title: candidate.rawTitle, artist: candidate.uploader, duration: candidate.duration },
-              { title: expectedTitle, duration: expectedDuration },
-            );
-            // Only duration and title failures are fatal here; a differing artist is
-            // expected for channel uploads and must not cause a retry storm.
-            const fatal = check.problems.filter((p) => !/artist/.test(p));
-            return fatal.length === 0;
-          },
+    Boolean(directUrl) ||
+    effectiveInputType === 'youtube' ||
+    /^https?:\/\//i.test(effectiveQuery);
+
+  let source: YtDlpResult;
+
+  if (isDirectUrl) {
+    const targetUrl = directUrl || effectiveQuery;
+    source = await downloadTrack(targetUrl, 'youtube', onProgress);
+  } else {
+    // Fast pre-search: fetch lightweight metadata for Top 5 YouTube + Top 3 SoundCloud
+    // BEFORE downloading a single byte of audio.
+    onProgress({ message: 'Searching best audio source…' });
+    const candidates = await searchCandidates(effectiveQuery, {
+      expectedDuration,
+      limitYt: 5,
+      limitSc: 3,
+    });
+
+    const isHighConfidence = (c: DownloadCandidate | undefined): c is DownloadCandidate =>
+      Boolean(c && c.score >= 52 && (c.duration === 0 || (c.duration >= 45 && c.duration <= 20 * 60)));
+
+    if (candidates.length > 0) {
+      const autoPicks = candidates.filter((c) => isHighConfidence(c)).slice(0, 2);
+      if (autoPicks.length === 0) {
+        // Uncertain match (e.g. only covers/lives/MV with long intro): let the user pick!
+        throw new NeedsSelectionError(candidates, effectiveQuery);
+      }
+
+      let downloaded: YtDlpResult | null = null;
+      let lastErr: unknown = null;
+      for (const pick of autoPicks) {
+        try {
+          onProgress({
+            message: `Downloading from ${pick.source === 'soundcloud' ? 'SoundCloud' : 'YouTube'}: ${pick.title}`,
+          });
+          downloaded = await downloadTrack(pick.url, 'youtube', onProgress);
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+
+      if (!downloaded) {
+        if (candidates.length > 1) {
+          throw new NeedsSelectionError(
+            candidates,
+            effectiveQuery,
+            lastErr instanceof Error ? lastErr.message : 'Auto-selected source failed — choose another',
+          );
+        }
+        throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+      }
+      source = downloaded;
+    } else {
+      // Fallback to legacy yt-dlp search loop if flat search returned nothing
+      const expectedTitle = splitArtistTitle(effectiveQuery).title || effectiveQuery;
+      source = await downloadTrack(effectiveQuery, effectiveInputType, onProgress, {
+        validate: (candidate) => {
+          const check = verifyDownload(
+            { title: candidate.rawTitle, artist: candidate.uploader, duration: candidate.duration },
+            { title: expectedTitle, duration: expectedDuration },
+          );
+          const fatal = check.problems.filter((p) => !/artist/.test(p));
+          return fatal.length === 0;
         },
-  );
+      });
+    }
+  }
 
   onProgress({ message: 'Resolving metadata…', percent: 100 });
 
   const rawIsChinese = containsChinese(source.rawTitle);
   const fromDownloader = splitArtistTitle(cleanYoutubeTitle(source.rawTitle));
-  const fromQuery = splitArtistTitle(query);
+  const queryIsText = !/^https?:\/\//i.test(effectiveQuery);
+  const fromQuery = queryIsText ? splitArtistTitle(effectiveQuery) : { artist: '', title: '' };
 
-  // For a direct YouTube URL the uploader is usually the artist, but on official
-  // channels it is a label or channel handle ("Vulgar Savior", "mitsumeband"),
-  // which is worse than useless as a filename. Detect that shape and let the
-  // provider decide instead.
+  // For a direct YouTube URL without a text query, the uploader is usually the artist,
+  // unless it looks like a channel handle ("Vulgar Savior", "mitsumeband").
+  const useUrlMetadata = !queryIsText;
   const uploader = source.uploader || fromDownloader.artist;
   const uploaderIsChannel = looksLikeChannel(uploader);
 
-  const seedArtist = isDirectUrl
+  const seedArtist = useUrlMetadata
     ? uploaderIsChannel
       ? fromDownloader.artist || uploader
       : uploader
     : fromQuery.artist || fromDownloader.artist;
-  const seedTitle = isDirectUrl ? fromDownloader.title : fromQuery.title || fromDownloader.title;
+  const seedTitle = useUrlMetadata ? fromDownloader.title : fromQuery.title || fromDownloader.title;
 
   const meta = await resolveMetadata(seedTitle || source.rawTitle, seedArtist, source.thumbnail, {
     duration: source.duration,
@@ -142,7 +215,7 @@ export async function runDownloadPipeline(
     meta.artist ||
     uploader;
 
-  const title = pickTitle(source.rawTitle, meta.title || seedTitle, rawIsChinese && isDirectUrl);
+  const title = pickTitle(source.rawTitle, meta.title || seedTitle, rawIsChinese && useUrlMetadata);
 
   // iTunes reports the single's name as the album; that is noise, not an album.
   let album = meta.album || '';
