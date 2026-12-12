@@ -83,19 +83,28 @@ export async function runDownloadPipeline(
    * (after tags are resolved); this gate only needs the cheap signals, and the
    * expected duration is by far the strongest.
    */
-  const expectedTitle = splitArtistTitle(query.trim()).title || query.trim();
-  const source = await downloadTrack(query, inputType, onProgress, {
-    validate: (candidate) => {
-      const check = verifyDownload(
-        { title: candidate.rawTitle, artist: candidate.uploader, duration: candidate.duration },
-        { title: expectedTitle, duration: expectedDuration },
-      );
-      // Only duration and title failures are fatal here; a differing artist is
-      // expected for channel uploads and must not cause a retry storm.
-      const fatal = check.problems.filter((p) => !/artist/.test(p));
-      return fatal.length === 0;
-    },
-  });
+  const isDirectUrl =
+    inputType === 'youtube' || inputType === 'spotify' || /^https?:\/\//i.test(query.trim());
+  const expectedTitle = isDirectUrl ? '' : splitArtistTitle(query.trim()).title || query.trim();
+  const source = await downloadTrack(
+    query,
+    inputType,
+    onProgress,
+    isDirectUrl
+      ? undefined
+      : {
+          validate: (candidate) => {
+            const check = verifyDownload(
+              { title: candidate.rawTitle, artist: candidate.uploader, duration: candidate.duration },
+              { title: expectedTitle, duration: expectedDuration },
+            );
+            // Only duration and title failures are fatal here; a differing artist is
+            // expected for channel uploads and must not cause a retry storm.
+            const fatal = check.problems.filter((p) => !/artist/.test(p));
+            return fatal.length === 0;
+          },
+        },
+  );
 
   onProgress({ message: 'Resolving metadata…', percent: 100 });
 
@@ -107,7 +116,6 @@ export async function runDownloadPipeline(
   // channels it is a label or channel handle ("Vulgar Savior", "mitsumeband"),
   // which is worse than useless as a filename. Detect that shape and let the
   // provider decide instead.
-  const isDirectUrl = inputType === 'youtube';
   const uploader = source.uploader || fromDownloader.artist;
   const uploaderIsChannel = looksLikeChannel(uploader);
 

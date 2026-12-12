@@ -1,5 +1,5 @@
 import { withAuth, jsonOk, jsonError } from '@/src/core/api';
-import { enqueueDownload, listTasks } from '@/src/download/jobs';
+import { enqueueDownloadWithStatus, listTasks } from '@/src/download/jobs';
 import { findDuplicates } from '@/src/library/duplicates';
 import { scanLibrary } from '@/src/library/catalog';
 
@@ -11,6 +11,7 @@ export const POST = withAuth(async ({ req, user, scope }) => {
     query?: string;
     force?: boolean;
     duration?: number;
+    priority?: boolean;
   };
   const query = (body.query ?? '').trim();
   if (!query) return jsonError('query is required', 400);
@@ -18,10 +19,13 @@ export const POST = withAuth(async ({ req, user, scope }) => {
   if (!body.force) {
     const library = await scanLibrary(scope);
     const duplicates = findDuplicates([query], library);
-    if (Object.keys(duplicates).length > 0) return jsonOk({ duplicates, task: null });
+    if (Object.keys(duplicates).length > 0) return jsonOk({ duplicates, task: null, alreadyQueued: false });
   }
 
-  return jsonOk({ duplicates: {}, task: enqueueDownload(query, body.duration, user.id) });
+  const { task, alreadyQueued } = enqueueDownloadWithStatus(query, body.duration, user.id, {
+    priority: Boolean(body.priority),
+  });
+  return jsonOk({ duplicates: {}, task, alreadyQueued });
 });
 
 export const GET = withAuth(async ({ user }) => jsonOk(listTasks(user.id)));

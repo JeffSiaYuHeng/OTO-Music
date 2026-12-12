@@ -163,6 +163,7 @@ function SearchView({
   const [searchingOnline, setSearchingOnline] = useState(false);
   const [onlineSearchedQuery, setOnlineSearchedQuery] = useState("");
   const [queuedIds, setQueuedIds] = useState<Record<string, "queuing" | "queued">>({});
+  const inFlightDownloadRef = useRef<Set<string>>(new Set());
   const [previewSnap, setPreviewSnap] = useState<PreviewSnapshot>(() =>
     previewController.getSnapshot(),
   );
@@ -319,7 +320,8 @@ function SearchView({
     query: string;
     previewUrl: string;
   }) {
-    if (queuedIds[item.id]) return;
+    if (queuedIds[item.id] || inFlightDownloadRef.current.has(item.id)) return;
+    inFlightDownloadRef.current.add(item.id);
     setQueuedIds((p) => ({ ...p, [item.id]: "queuing" }));
     pushRecent({
       kind: "online",
@@ -333,17 +335,25 @@ function SearchView({
       ts: Date.now(),
     });
     try {
-      const result = await api<{ duplicates: Record<string, DuplicateMatch[]>; task: DownloadTask | null }>(
-        "/api/download",
-        { method: "POST", body: JSON.stringify({ query: item.query }) },
-      );
+      const result = await api<{
+        duplicates: Record<string, DuplicateMatch[]>;
+        task: DownloadTask | null;
+        alreadyQueued?: boolean;
+      }>("/api/download", {
+        method: "POST",
+        body: JSON.stringify({ query: item.query }),
+      });
       if (Object.keys(result.duplicates || {}).length > 0) {
         toast(`Already in library: ${item.title}`, "warning");
         setQueuedIds((p) => ({ ...p, [item.id]: "queued" }));
         return;
       }
       setQueuedIds((p) => ({ ...p, [item.id]: "queued" }));
-      toast(`Added to downloads: ${item.title}`, "success");
+      if (result.alreadyQueued) {
+        toast(t("dl.alreadyQueued", { title: item.title }), "info");
+      } else {
+        toast(`Added to downloads: ${item.title}`, "success");
+      }
       onRefreshTasks();
     } catch (error) {
       toast(error instanceof Error ? error.message : "Download failed", "error");
@@ -352,6 +362,8 @@ function SearchView({
         delete next[item.id];
         return next;
       });
+    } finally {
+      inFlightDownloadRef.current.delete(item.id);
     }
   }
 

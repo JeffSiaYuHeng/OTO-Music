@@ -1,5 +1,8 @@
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
 import { newTaskId } from '../core/ids';
-import { MAX_CONCURRENT_DOWNLOADS } from '../core/config';
+import { DOWNLOAD_QUEUE_FILE, MAX_CONCURRENT_DOWNLOADS } from '../core/config';
 import { DEFAULT_ADMIN_ID, getUserScope } from '../core/users';
 import type { DownloadTask, TaskStatus } from '../core/types';
 import { runDownloadPipeline } from './pipeline';
@@ -11,11 +14,178 @@ interface InternalTask extends DownloadTask {
   expectedDuration?: number;
 }
 
+interface PersistedQueueEntry {
+  id: string;
+  userId: string;
+  query: string;
+  expectedDuration?: number;
+  priority?: boolean;
+  wasRunning?: boolean;
+  createdAt: number;
+}
+
+const ACTIVE_STATUSES = new Set<TaskStatus>(['queued', 'running', 'downloading', 'tagging']);
+
 const tasks = new Map<string, InternalTask>();
 const queue: string[] = [];
 let running = 0;
+let maxConcurrent = MAX_CONCURRENT_DOWNLOADS;
+let restored = false;
+let persistChain: Promise<void> = Promise.resolve();
 
 const MAX_KEPT = 200;
+
+/**
+ * Normalize a query or URL so identical requests deduplicate reliably
+ * regardless of casing, whitespace, or YouTube/Spotify tracking params.
+ */
+export function normalizeQueryKey(query: string): string {
+  const trimmed = query.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const u = new URL(trimmed);
+      for (const param of [...u.searchParams.keys()]) {
+        if (/^(si|feature|utm_.*|pp|t)$/i.test(param)) {
+          u.searchParams.delete(param);
+        }
+      }
+      u.hash = '';
+      return u.toString().replace(/\/$/, '').toLowerCase();
+    } catch {
+      return trimmed.toLowerCase();
+    }
+  }
+  return trimmed.toLowerCase().replace(/\s+/g, ' ');
+}
+
+function toPublicTask(t: InternalTask): DownloadTask {
+  const idx = t.status === 'queued' ? queue.indexOf(t.id) : -1;
+  return {
+    id: t.id,
+    query: t.query,
+    inputType: t.inputType,
+    status: t.status,
+    method: t.method,
+    message: t.message,
+    progress: t.progress,
+    speed: t.speed,
+    eta: t.eta,
+    ...(t.filename !== undefined ? { filename: t.filename } : {}),
+    ...(t.error !== undefined ? { error: t.error } : {}),
+    ...(t.priority ? { priority: true } : {}),
+    ...(idx >= 0 ? { queuePosition: idx + 1 } : {}),
+    createdAt: t.createdAt,
+    updatedAt: t.updatedAt,
+  };
+}
+
+function schedulePersist(): void {
+  if (process.env.OTO_DISABLE_QUEUE_PERSIST === '1') return;
+
+  // Snapshot active tasks in execution order: currently running first, then queued in queue order.
+  const entries: PersistedQueueEntry[] = [];
+  const seen = new Set<string>();
+
+  for (const t of tasks.values()) {
+    if (t.status === 'downloading' || t.status === 'running' || t.status === 'tagging') {
+      seen.add(t.id);
+      entries.push({
+        id: t.id,
+        userId: t.userId,
+        query: t.query,
+        expectedDuration: t.expectedDuration,
+        priority: t.priority,
+        wasRunning: true,
+        createdAt: t.createdAt,
+      });
+    }
+  }
+
+  for (const id of queue) {
+    if (seen.has(id)) continue;
+    const t = tasks.get(id);
+    if (!t || t.status !== 'queued') continue;
+    seen.add(id);
+    entries.push({
+      id: t.id,
+      userId: t.userId,
+      query: t.query,
+      expectedDuration: t.expectedDuration,
+      priority: t.priority,
+      wasRunning: false,
+      createdAt: t.createdAt,
+    });
+  }
+
+  const payload = JSON.stringify({ version: 1, updatedAt: Date.now(), entries }, null, 2);
+  persistChain = persistChain
+    .then(async () => {
+      await fsp.mkdir(path.dirname(DOWNLOAD_QUEUE_FILE), { recursive: true });
+      const tmp = `${DOWNLOAD_QUEUE_FILE}.${process.pid}.tmp`;
+      await fsp.writeFile(tmp, payload, 'utf8');
+      await fsp.rename(tmp, DOWNLOAD_QUEUE_FILE);
+    })
+    .catch(() => {
+      // Never crash download execution on persistence I/O errors.
+    });
+}
+
+/**
+ * Restore any queued or in-progress downloads saved before a server restart
+ * and automatically resume pumping the queue.
+ */
+export function restorePersistedQueue(): number {
+  if (restored) return 0;
+  restored = true;
+  if (process.env.OTO_DISABLE_QUEUE_PERSIST === '1') return 0;
+
+  try {
+    if (!fs.existsSync(DOWNLOAD_QUEUE_FILE)) return 0;
+    const raw = fs.readFileSync(DOWNLOAD_QUEUE_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as { entries?: PersistedQueueEntry[] };
+    const entries = Array.isArray(parsed?.entries) ? parsed.entries : [];
+    if (entries.length === 0) return 0;
+
+    let count = 0;
+    const now = Date.now();
+    for (const entry of entries) {
+      if (!entry?.query || typeof entry.query !== 'string') continue;
+      const userId = entry.userId || DEFAULT_ADMIN_ID;
+      if (findActiveTask(entry.query, userId)) continue;
+
+      const id = entry.id || newTaskId();
+      const task: InternalTask = {
+        id,
+        userId,
+        query: entry.query,
+        inputType: detectInputType(entry.query),
+        status: 'queued',
+        method: 'yt-dlp',
+        message: entry.wasRunning ? 'Resuming after update…' : 'Queued (resumed)',
+        progress: 0,
+        speed: '',
+        eta: '',
+        priority: Boolean(entry.priority || entry.wasRunning),
+        createdAt: entry.createdAt || now,
+        updatedAt: now,
+        ...(entry.expectedDuration && entry.expectedDuration > 0
+          ? { expectedDuration: entry.expectedDuration }
+          : {}),
+      };
+      tasks.set(id, task);
+      queue.push(id);
+      count += 1;
+    }
+
+    if (count > 0) {
+      schedulePersist();
+      void pump();
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}
 
 function prune(): void {
   if (tasks.size <= MAX_KEPT) return;
@@ -31,33 +201,142 @@ function patch(id: string, changes: Partial<InternalTask>): void {
   tasks.set(id, { ...current, ...changes, updatedAt: Date.now() });
 }
 
+export function findActiveTask(query: string, userId: string = DEFAULT_ADMIN_ID): InternalTask | undefined {
+  const key = normalizeQueryKey(query);
+  for (const t of tasks.values()) {
+    if (t.userId !== userId) continue;
+    if (!ACTIVE_STATUSES.has(t.status)) continue;
+    if (normalizeQueryKey(t.query) === key) return t;
+  }
+  return undefined;
+}
+
 export function getTask(id: string, userId?: string): DownloadTask | undefined {
+  restorePersistedQueue();
   const task = tasks.get(id);
   if (!task) return undefined;
   if (userId && task.userId !== userId) return undefined;
-  return task;
+  return toPublicTask(task);
 }
 
 export function listTasks(userId?: string): DownloadTask[] {
+  restorePersistedQueue();
+  const rank = (s: TaskStatus): number => {
+    if (s === 'downloading' || s === 'running' || s === 'tagging') return 0;
+    if (s === 'queued') return 1;
+    if (s === 'error') return 2;
+    return 3;
+  };
   return [...tasks.values()]
     .filter((t) => (!userId ? true : t.userId === userId))
-    .sort((a, b) => b.createdAt - a.createdAt);
+    .map(toPublicTask)
+    .sort((a, b) => {
+      const ra = rank(a.status);
+      const rb = rank(b.status);
+      if (ra !== rb) return ra - rb;
+      if (a.status === 'queued' && b.status === 'queued') {
+        return (a.queuePosition ?? 9999) - (b.queuePosition ?? 9999);
+      }
+      return b.updatedAt - a.updatedAt;
+    });
 }
 
 export function cancelTask(id: string, userId?: string): boolean {
+  restorePersistedQueue();
   const task = tasks.get(id);
   if (!task) return false;
   if (userId && task.userId !== userId) return false;
   if (task.status === 'queued') {
     const idx = queue.indexOf(id);
     if (idx !== -1) queue.splice(idx, 1);
-    patch(id, { status: 'cancelled', message: 'Cancelled before start' });
+    patch(id, { status: 'cancelled', priority: false, message: 'Cancelled before start' });
+    schedulePersist();
     return true;
   }
   return false;
 }
 
+/**
+ * Move an already-queued task to the very front of the download queue
+ * so it starts as soon as the next download slot opens.
+ */
+export function prioritizeTask(id: string, userId?: string): DownloadTask | null {
+  restorePersistedQueue();
+  const task = tasks.get(id);
+  if (!task) return null;
+  if (userId && task.userId !== userId) return null;
+  if (task.status !== 'queued') return null;
+
+  const idx = queue.indexOf(id);
+  if (idx !== -1) queue.splice(idx, 1);
+  queue.unshift(id);
+  patch(id, { priority: true, message: 'Prioritized — next in queue' });
+  schedulePersist();
+  return toPublicTask(tasks.get(id)!);
+}
+
+/**
+ * Retry a failed or cancelled task IN PLACE so repeatedly clicking Retry
+ * never spawns duplicate tasks or leaves stale failed cards behind.
+ */
+export function retryTask(
+  id: string,
+  userId?: string,
+  options?: { priority?: boolean },
+): { task: DownloadTask; alreadyQueued: boolean } | null {
+  restorePersistedQueue();
+  const task = tasks.get(id);
+  if (!task) return null;
+  if (userId && task.userId !== userId) return null;
+
+  // Already active — idempotent no-op instead of duplicating
+  if (ACTIVE_STATUSES.has(task.status)) {
+    if (options?.priority && task.status === 'queued') {
+      const bumped = prioritizeTask(id, userId);
+      if (bumped) return { task: bumped, alreadyQueued: true };
+    }
+    return { task: toPublicTask(task), alreadyQueued: true };
+  }
+
+  if (task.status !== 'error' && task.status !== 'cancelled') return null;
+
+  // If another active task already exists for the same query, reuse it and drop this stale copy
+  const existingActive = findActiveTask(task.query, task.userId);
+  if (existingActive && existingActive.id !== id) {
+    tasks.delete(id);
+    if (options?.priority && existingActive.status === 'queued') {
+      const bumped = prioritizeTask(existingActive.id, task.userId);
+      if (bumped) return { task: bumped, alreadyQueued: true };
+    }
+    return { task: toPublicTask(existingActive), alreadyQueued: true };
+  }
+
+  const priority = Boolean(options?.priority);
+  patch(id, {
+    status: 'queued',
+    progress: 0,
+    speed: '',
+    eta: '',
+    error: undefined,
+    filename: undefined,
+    priority,
+    message: priority ? 'Prioritized — next in queue' : 'Queued',
+  });
+
+  const existingIdx = queue.indexOf(id);
+  if (existingIdx !== -1) queue.splice(existingIdx, 1);
+  if (priority) {
+    queue.unshift(id);
+  } else {
+    queue.push(id);
+  }
+  schedulePersist();
+  void pump();
+  return { task: toPublicTask(tasks.get(id)!), alreadyQueued: false };
+}
+
 export function clearFinished(userId?: string): number {
+  restorePersistedQueue();
   let removed = 0;
   for (const [id, t] of tasks) {
     if (userId && t.userId !== userId) continue;
@@ -69,13 +348,27 @@ export function clearFinished(userId?: string): number {
   return removed;
 }
 
-export function enqueueDownload(
+export function enqueueDownloadWithStatus(
   query: string,
   expectedDuration?: number,
   userId: string = DEFAULT_ADMIN_ID,
-): DownloadTask {
+  options?: { priority?: boolean },
+): { task: DownloadTask; alreadyQueued: boolean } {
+  restorePersistedQueue();
+
+  // Hard backend deduplication: never create a second active task for the same query
+  const existing = findActiveTask(query, userId);
+  if (existing) {
+    if (options?.priority && existing.status === 'queued') {
+      const bumped = prioritizeTask(existing.id, userId);
+      if (bumped) return { task: bumped, alreadyQueued: true };
+    }
+    return { task: toPublicTask(existing), alreadyQueued: true };
+  }
+
   const inputType = detectInputType(query);
   const now = Date.now();
+  const priority = Boolean(options?.priority);
   const task: InternalTask = {
     id: newTaskId(),
     userId,
@@ -83,10 +376,11 @@ export function enqueueDownload(
     inputType,
     status: 'queued',
     method: 'yt-dlp',
-    message: 'Queued',
+    message: priority ? 'Prioritized — next in queue' : 'Queued',
     progress: 0,
     speed: '',
     eta: '',
+    priority,
     createdAt: now,
     updatedAt: now,
   };
@@ -94,20 +388,35 @@ export function enqueueDownload(
     task.expectedDuration = expectedDuration;
   }
   tasks.set(task.id, task);
-  queue.push(task.id);
+  if (priority) {
+    queue.unshift(task.id);
+  } else {
+    queue.push(task.id);
+  }
   prune();
+  schedulePersist();
   void pump();
-  return task;
+  return { task: toPublicTask(task), alreadyQueued: false };
+}
+
+export function enqueueDownload(
+  query: string,
+  expectedDuration?: number,
+  userId: string = DEFAULT_ADMIN_ID,
+  options?: { priority?: boolean },
+): DownloadTask {
+  return enqueueDownloadWithStatus(query, expectedDuration, userId, options).task;
 }
 
 async function pump(): Promise<void> {
-  while (running < MAX_CONCURRENT_DOWNLOADS && queue.length > 0) {
+  while (running < maxConcurrent && queue.length > 0) {
     const id = queue.shift()!;
     const task = tasks.get(id);
     if (!task || task.status !== 'queued') continue;
     running += 1;
     void execute(id).finally(() => {
       running -= 1;
+      schedulePersist();
       void pump();
     });
   }
@@ -119,6 +428,7 @@ async function execute(id: string): Promise<void> {
 
   const scope = getUserScope(task.userId);
   patch(id, { status: 'downloading', message: 'Starting download…' });
+  schedulePersist();
 
   try {
     const result = await runDownloadPipeline(
@@ -145,20 +455,35 @@ async function execute(id: string): Promise<void> {
     patch(id, {
       status: 'done',
       progress: 100,
+      priority: false,
       filename: result.filename,
       message: mismatch
         ? `Saved as ${result.filename} — check: ${result.verification!.problems.join('; ')}`
         : `Saved as ${result.filename}`,
       ...(mismatch ? { error: result.verification!.problems.join('; ') } : {}),
     });
+    schedulePersist();
 
     void regenerateCatalog(scope).catch(() => {});
   } catch (error) {
     patch(id, {
       status: 'error',
+      priority: false,
       error: error instanceof Error ? error.message : String(error),
       message: 'Download failed',
     });
+    schedulePersist();
+  }
+}
+
+/** Test-only helper to clear in-memory state cleanly between unit tests. */
+export function _resetQueueForTests(options?: { maxConcurrent?: number }): void {
+  tasks.clear();
+  queue.length = 0;
+  running = 0;
+  restored = true;
+  if (options?.maxConcurrent !== undefined) {
+    maxConcurrent = options.maxConcurrent;
   }
 }
 

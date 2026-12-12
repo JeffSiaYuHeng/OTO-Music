@@ -12,6 +12,8 @@ export interface DownloadTask {
   eta: string;
   filename?: string;
   error?: string;
+  priority?: boolean;
+  queuePosition?: number;
   createdAt: number;
   updatedAt: number;
 }

@@ -63,13 +63,12 @@
     user-select: text;
     -webkit-user-select: text;
     -webkit-touch-callout: default;
+    touch-action: auto;
   }
 
   button,
   a,
-  input,
   select,
-  textarea,
   [role="button"],
   [role="tab"],
   [role="slider"] {

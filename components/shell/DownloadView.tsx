@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, fmtTime, getAccessKey } from "@/lib/client";
 import { previewController, type PreviewSnapshot } from "@/lib/preview-player";
 import { useLanguage } from "@/lib/i18n";
@@ -113,6 +113,19 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   const [rawQuery, setRawQuery] = useState("");
   const [urlBusy, setUrlBusy] = useState(false);
   const [dupes, setDupes] = useState<{ query: string; matches: DuplicateMatch[] } | null>(null);
+  const inFlightDownloadRef = useRef<Set<string>>(new Set());
+  const inFlightActionRef = useRef<Set<string>>(new Set());
+  const urlTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const activeQuerySet = useMemo(() => {
+    const set = new Set<string>();
+    for (const task of tasks) {
+      if (ACTIVE_STATUSES.has(task.status)) {
+        set.add(task.query.trim().toLowerCase().replace(/\s+/g, " "));
+      }
+    }
+    return set;
+  }, [tasks]);
 
   useEffect(() => {
     return previewController.subscribeState(setPreviewSnap);
@@ -159,10 +172,19 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   }, [tasks]);
 
   const filteredTasks = useMemo(() => {
+    const rank = (s: DownloadTask["status"]) => {
+      if (s === "downloading" || s === "running" || s === "tagging") return 0;
+      if (s === "queued") return 1;
+      if (s === "error") return 2;
+      return 3;
+    };
     const ordered = [...tasks].sort((a, b) => {
-      const aActive = ACTIVE_STATUSES.has(a.status) ? 0 : 1;
-      const bActive = ACTIVE_STATUSES.has(b.status) ? 0 : 1;
-      if (aActive !== bActive) return aActive - bActive;
+      const ra = rank(a.status);
+      const rb = rank(b.status);
+      if (ra !== rb) return ra - rb;
+      if (a.status === "queued" && b.status === "queued") {
+        return (a.queuePosition ?? 9999) - (b.queuePosition ?? 9999);
+      }
       return (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt);
     });
     if (statusFilter === "active") return ordered.filter((t) => ACTIVE_STATUSES.has(t.status));
@@ -197,42 +219,109 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
     });
   }
 
-  async function enqueueItem(item: SearchResult, force = false) {
+  async function enqueueItem(item: SearchResult, force = false, priority = false) {
+    const normKey = item.query.trim().toLowerCase().replace(/\s+/g, " ");
+    if (inFlightDownloadRef.current.has(normKey) || queuedIds[item.id] || activeQuerySet.has(normKey)) {
+      return;
+    }
+    inFlightDownloadRef.current.add(normKey);
     setQueuedIds((p) => ({ ...p, [item.id]: true }));
     try {
-      const result = await api<{ duplicates: Record<string, DuplicateMatch[]>; task: DownloadTask | null }>(
-        "/api/download",
-        { method: "POST", body: JSON.stringify({ query: item.query, duration: item.duration || undefined, force }) },
-      );
+      const result = await api<{
+        duplicates: Record<string, DuplicateMatch[]>;
+        task: DownloadTask | null;
+        alreadyQueued?: boolean;
+      }>("/api/download", {
+        method: "POST",
+        body: JSON.stringify({ query: item.query, duration: item.duration || undefined, force, priority }),
+      });
       if (Object.keys(result.duplicates || {}).length > 0 && !force) {
         toast(`Already in library: ${item.title}`, "warning");
         return;
       }
-      toast(`Queued: ${item.title}`, "success");
+      if (result.alreadyQueued) {
+        toast(t("dl.alreadyQueued", { title: item.title }), "info");
+      } else {
+        toast(`Queued: ${item.title}`, "success");
+      }
       onRefreshTasks();
     } catch (error) {
       toast(error instanceof Error ? error.message : "Download failed", "error");
       setQueuedIds((p) => ({ ...p, [item.id]: false }));
+    } finally {
+      inFlightDownloadRef.current.delete(normKey);
     }
   }
 
-  async function submitRaw(force = false) {
-    const value = rawQuery.trim();
-    if (!value || urlBusy) return;
+  async function submitRaw(force = false, priority = false) {
+    const lines = Array.from(
+      new Set(
+        rawQuery
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean),
+      ),
+    );
+    if (lines.length === 0 || urlBusy) return;
     setUrlBusy(true);
     try {
-      const result = await api<{ duplicates: Record<string, DuplicateMatch[]>; task: DownloadTask | null }>(
-        "/api/download",
-        { method: "POST", body: JSON.stringify({ query: value, force }) },
-      );
-      const keys = Object.keys(result.duplicates || {});
-      if (keys.length > 0 && !force) {
-        setDupes({ query: value, matches: result.duplicates[keys[0]] });
+      // Single-line submission keeps duplicate confirmation flow intact
+      if (lines.length === 1) {
+        const value = lines[0];
+        const result = await api<{
+          duplicates: Record<string, DuplicateMatch[]>;
+          task: DownloadTask | null;
+          alreadyQueued?: boolean;
+        }>("/api/download", {
+          method: "POST",
+          body: JSON.stringify({ query: value, force, priority }),
+        });
+        const keys = Object.keys(result.duplicates || {});
+        if (keys.length > 0 && !force) {
+          setDupes({ query: value, matches: result.duplicates[keys[0]] });
+          return;
+        }
+        setDupes(null);
+        setRawQuery("");
+        toast(
+          result.alreadyQueued
+            ? t("dl.alreadyQueued", { title: value })
+            : priority
+              ? t("dl.prioritizedToast")
+              : "Download queued",
+          result.alreadyQueued ? "info" : "success",
+        );
+        onRefreshTasks();
+        setMode("status");
         return;
+      }
+
+      // Multi-line batch submission: queue each line (skip duplicates already active/in library)
+      let added = 0;
+      let skipped = 0;
+      const orderedLines = priority ? [...lines].reverse() : lines;
+      for (const line of orderedLines) {
+        const result = await api<{
+          duplicates: Record<string, DuplicateMatch[]>;
+          task: DownloadTask | null;
+          alreadyQueued?: boolean;
+        }>("/api/download", {
+          method: "POST",
+          body: JSON.stringify({ query: line, force, priority }),
+        });
+        if (Object.keys(result.duplicates || {}).length > 0 || result.alreadyQueued) {
+          skipped += 1;
+        } else {
+          added += 1;
+        }
       }
       setDupes(null);
       setRawQuery("");
-      toast("Download queued", "success");
+      if (added > 0) {
+        toast(t("dl.batchQueued", { count: added }), "success");
+      } else if (skipped > 0) {
+        toast(t("dl.alreadyQueued", { title: `${skipped}` }), "info");
+      }
       onRefreshTasks();
       setMode("status");
     } catch (error) {
@@ -242,7 +331,47 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
     }
   }
 
+  async function pasteFromClipboard() {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        setRawQuery((prev) => (prev.trim() ? `${prev.trim()}\n${text.trim()}` : text.trim()));
+        setDupes(null);
+        urlTextareaRef.current?.focus();
+      }
+    } catch {
+      urlTextareaRef.current?.focus();
+    }
+  }
+
+  async function prioritizeTask(task: DownloadTask) {
+    const lockKey = `prio:${task.id}`;
+    if (inFlightActionRef.current.has(lockKey)) return;
+    inFlightActionRef.current.add(lockKey);
+    setBusyTaskIds((p) => ({ ...p, [task.id]: true }));
+    try {
+      await api(`/api/tasks/${encodeURIComponent(task.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ action: "prioritize" }),
+      });
+      toast(t("dl.prioritizedToast"), "success");
+      onRefreshTasks();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not prioritize task", "error");
+    } finally {
+      inFlightActionRef.current.delete(lockKey);
+      setBusyTaskIds((p) => {
+        const next = { ...p };
+        delete next[task.id];
+        return next;
+      });
+    }
+  }
+
   async function cancelTask(taskId: string) {
+    const lockKey = `cancel:${taskId}`;
+    if (inFlightActionRef.current.has(lockKey)) return;
+    inFlightActionRef.current.add(lockKey);
     setBusyTaskIds((p) => ({ ...p, [taskId]: true }));
     try {
       await api(`/api/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" });
@@ -251,6 +380,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
     } catch (error) {
       toast(error instanceof Error ? error.message : "Could not cancel task", "error");
     } finally {
+      inFlightActionRef.current.delete(lockKey);
       setBusyTaskIds((p) => {
         const next = { ...p };
         delete next[taskId];
@@ -260,17 +390,27 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
   }
 
   async function retryTask(task: DownloadTask) {
+    const lockKey = `retry:${task.id}`;
+    if (inFlightActionRef.current.has(lockKey)) return;
+    inFlightActionRef.current.add(lockKey);
     setBusyTaskIds((p) => ({ ...p, [task.id]: true }));
     try {
-      await api("/api/download", {
-        method: "POST",
-        body: JSON.stringify({ query: task.query, force: true }),
-      });
-      toast(`Re-queued: ${task.query}`, "success");
+      const res = await api<{ task: DownloadTask; alreadyQueued?: boolean }>(
+        `/api/tasks/${encodeURIComponent(task.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ action: "retry" }),
+        },
+      );
+      toast(
+        res.alreadyQueued ? t("dl.alreadyQueued", { title: task.query }) : `Re-queued: ${task.query}`,
+        res.alreadyQueued ? "info" : "success",
+      );
       onRefreshTasks();
     } catch (error) {
       toast(error instanceof Error ? error.message : "Retry failed", "error");
     } finally {
+      inFlightActionRef.current.delete(lockKey);
       setBusyTaskIds((p) => {
         const next = { ...p };
         delete next[task.id];
@@ -378,7 +518,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     placeholder={t("dl.searchPlaceholder")}
-                    className="t-subheadline h-11 w-full rounded-full border border-[var(--sep-glass)] bg-surface pl-11 pr-4 text-label outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
+                    className="h-11 w-full rounded-full border border-[var(--sep-glass)] bg-surface pl-11 pr-4 text-[16px] text-label outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
                   />
                 </div>
                 <button
@@ -413,7 +553,8 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                   {results.map((item) => {
                     const isPreviewing = previewSnap.id === item.id;
                     const isLoadingPreview = isPreviewing && previewSnap.status === "loading";
-                    const queued = Boolean(queuedIds[item.id]);
+                    const normQuery = item.query.trim().toLowerCase().replace(/\s+/g, " ");
+                    const queued = Boolean(queuedIds[item.id]) || activeQuerySet.has(normQuery);
                     const hasPreview = Boolean(item.previewUrl);
                     return (
                       <li
@@ -555,10 +696,35 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
           {mode === "url" && (
             <div className="mt-6 space-y-4">
               <div className="rounded-2xl border border-[var(--sep)] bg-surface p-5">
-                <label className="t-caption block font-medium text-label-2" htmlFor="oto-url-input">
-                  {t("dl.urlLabel")}
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="t-caption block font-medium text-label-2" htmlFor="oto-url-input">
+                    {t("dl.urlLabel")}
+                  </label>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void pasteFromClipboard()}
+                      className="press rounded-full border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11.5px] font-medium text-white/80 hover:bg-white/[0.12]"
+                    >
+                      {t("dl.pasteBtn")}
+                    </button>
+                    {rawQuery.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRawQuery("");
+                          setDupes(null);
+                          urlTextareaRef.current?.focus();
+                        }}
+                        className="press rounded-full border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11.5px] font-medium text-white/65 hover:bg-white/[0.12] hover:text-white"
+                      >
+                        {t("dl.clearBtn")}
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <textarea
+                  ref={urlTextareaRef}
                   id="oto-url-input"
                   rows={4}
                   value={rawQuery}
@@ -566,13 +732,24 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                     setRawQuery(e.target.value);
                     setDupes(null);
                   }}
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
                   placeholder={"https://www.youtube.com/watch?v=...\nJay Chou - 晴天"}
-                  className="t-subheadline mt-2.5 w-full resize-y rounded-xl border border-[var(--sep)] bg-base p-3.5 text-label outline-none placeholder:text-label-3 focus:border-[var(--tint)]"
+                  className="select-text mt-2.5 w-full resize-none rounded-xl border border-[var(--sep)] bg-base p-3.5 text-[16px] leading-relaxed text-label outline-none placeholder:text-label-3 focus:border-[var(--tint)] md:resize-y"
                 />
-                <div className="mt-3 flex items-center justify-end gap-2">
+                <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => void submitRaw(false)}
+                    onClick={() => void submitRaw(false, true)}
+                    disabled={urlBusy || !rawQuery.trim()}
+                    className="press rounded-full border border-[var(--tint)]/50 bg-[var(--tint)]/15 px-4 py-2 text-xs font-semibold text-[var(--tint-text)] hover:bg-[var(--tint)]/25 disabled:opacity-40"
+                  >
+                    ↑ {t("dl.priorityDownload")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void submitRaw(false, false)}
                     disabled={urlBusy || !rawQuery.trim()}
                     className="press rounded-full bg-[var(--tint)] px-5 py-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-40"
                   >
@@ -742,12 +919,20 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                             )}
                           </div>
 
-                          <span
-                            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${meta.badgeCls}`}
-                          >
-                            <span className={`size-1.5 rounded-full ${meta.dotCls}`} />
-                            {meta.label}
-                          </span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {task.priority && task.status === "queued" && (
+                              <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--tint)]/40 bg-[var(--tint)]/15 px-2 py-0.5 text-[10.5px] font-semibold text-[var(--tint-text)]">
+                                ↑ {t("dl.prioritized")}
+                              </span>
+                            )}
+                            <span
+                              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${meta.badgeCls}`}
+                            >
+                              <span className={`size-1.5 rounded-full ${meta.dotCls}`} />
+                              {meta.label}
+                              {task.status === "queued" && task.queuePosition ? ` #${task.queuePosition}` : ""}
+                            </span>
+                          </div>
                         </div>
 
                         {/* Progress bar for active tasks */}
@@ -783,6 +968,16 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                           </p>
 
                           <div className="flex shrink-0 items-center gap-2">
+                            {task.status === "queued" && (task.queuePosition ?? 99) > 1 && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void prioritizeTask(task)}
+                                className="press rounded-full border border-[var(--tint)]/45 bg-[var(--tint)]/15 px-3 py-1 text-[12px] font-semibold text-[var(--tint-text)] hover:bg-[var(--tint)]/25 disabled:opacity-40"
+                              >
+                                ↑ {t("dl.prioritize")}
+                              </button>
+                            )}
                             {isActive && (
                               <button
                                 type="button"
@@ -790,7 +985,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                                 onClick={() => void cancelTask(task.id)}
                                 className="press rounded-full border border-white/[0.12] bg-white/[0.06] px-3 py-1 text-[12px] font-medium text-white/75 hover:bg-white/[0.14] hover:text-white disabled:opacity-40"
                               >
-                                Cancel
+                                {t("dl.cancel")}
                               </button>
                             )}
                             {(task.status === "error" || task.status === "cancelled") && (
@@ -800,7 +995,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                                 onClick={() => void retryTask(task)}
                                 className="press rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-black hover:bg-white/90 disabled:opacity-40"
                               >
-                                Retry
+                                {t("dl.retry")}
                               </button>
                             )}
                           </div>

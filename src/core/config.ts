@@ -20,6 +20,9 @@ export const CACHE_DIR = resolveFromRoot(process.env.OTO_CACHE_DIR, '.cache');
 /** Generated library catalog served to the client. */
 export const CATALOG_FILE = path.join(CACHE_DIR, 'catalog.json');
 
+/** Persisted active/queued download journal for auto-resume across restarts. */
+export const DOWNLOAD_QUEUE_FILE = path.join(CACHE_DIR, 'download-queue.json');
+
 /** Persistent settings incl. access token. */
 export const SETTINGS_FILE = path.join(PROJECT_ROOT, '.settings.json');
 
