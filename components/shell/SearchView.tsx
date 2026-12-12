@@ -8,6 +8,7 @@ import { groupByAlbum, groupByArtist, type Group } from "@/src/library/collectio
 import { useToast } from "../Toast";
 import type { DownloadTask, Song } from "../types";
 import SwipePlayNextRow from "./SwipePlayNextRow";
+import SourcePickerModal from "./SourcePickerModal";
 
 export type SearchScope = "online" | "library";
 
@@ -169,6 +170,16 @@ function SearchView({
   );
   const [menuSong, setMenuSong] = useState<Song | null>(null);
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
+  const [sourcePickerItem, setSourcePickerItem] = useState<{
+    id: string;
+    title: string;
+    artist: string;
+    album: string;
+    coverUrl: string;
+    query: string;
+    previewUrl: string;
+    duration?: number;
+  } | null>(null);
 
   useEffect(() => {
     return previewController.subscribeState(setPreviewSnap);
@@ -311,16 +322,20 @@ function SearchView({
     });
   }
 
-  async function enqueueOnline(item: {
-    id: string;
-    title: string;
-    artist: string;
-    album: string;
-    coverUrl: string;
-    query: string;
-    previewUrl: string;
-  }) {
-    if (queuedIds[item.id] || inFlightDownloadRef.current.has(item.id)) return;
+  async function enqueueOnline(
+    item: {
+      id: string;
+      title: string;
+      artist: string;
+      album: string;
+      coverUrl: string;
+      query: string;
+      previewUrl: string;
+      duration?: number;
+    },
+    directUrl?: string,
+  ) {
+    if (!directUrl && (queuedIds[item.id] || inFlightDownloadRef.current.has(item.id))) return;
     inFlightDownloadRef.current.add(item.id);
     setQueuedIds((p) => ({ ...p, [item.id]: "queuing" }));
     pushRecent({
@@ -341,7 +356,12 @@ function SearchView({
         alreadyQueued?: boolean;
       }>("/api/download", {
         method: "POST",
-        body: JSON.stringify({ query: item.query }),
+        body: JSON.stringify({
+          query: item.query,
+          duration: item.duration || undefined,
+          directUrl,
+          priority: Boolean(directUrl),
+        }),
       });
       if (Object.keys(result.duplicates || {}).length > 0) {
         toast(`Already in library: ${item.title}`, "warning");
@@ -351,6 +371,8 @@ function SearchView({
       setQueuedIds((p) => ({ ...p, [item.id]: "queued" }));
       if (result.alreadyQueued) {
         toast(t("dl.alreadyQueued", { title: item.title }), "info");
+      } else if (directUrl) {
+        toast(t("dl.sourceSelectedToast"), "success");
       } else {
         toast(`Added to downloads: ${item.title}`, "success");
       }
@@ -685,6 +707,8 @@ function SearchView({
                               previewLabel={t("dl.previewBtn")}
                               stopLabel={t("dl.stopPreviewBtn")}
                               onPreview={() => togglePreview(entry)}
+                              onChooseSource={() => setSourcePickerItem(entry)}
+                              chooseSourceLabel={t("dl.chooseSource")}
                               onAdd={() => void enqueueOnline(entry)}
                             />
                           }
@@ -867,6 +891,8 @@ function SearchView({
                                 });
                                 togglePreview(item);
                               }}
+                              onChooseSource={() => setSourcePickerItem(item)}
+                              chooseSourceLabel={t("dl.chooseSource")}
                               onAdd={() => void enqueueOnline(item)}
                             />
                           )
@@ -1034,6 +1060,17 @@ function SearchView({
             )}
           </div>
         </div>
+      )}
+      {sourcePickerItem && (
+        <SourcePickerModal
+          title={`${sourcePickerItem.artist} — ${sourcePickerItem.title}`}
+          query={sourcePickerItem.query}
+          expectedDuration={sourcePickerItem.duration}
+          onClose={() => setSourcePickerItem(null)}
+          onSelect={async (candidate) => {
+            await enqueueOnline(sourcePickerItem, candidate.url);
+          }}
+        />
       )}
     </section>
   );
@@ -1217,7 +1254,9 @@ function OnlineActionButton({
   isLoadingPreview = false,
   previewLabel = "Preview",
   stopLabel = "Stop",
+  chooseSourceLabel = "Sources",
   onPreview,
+  onChooseSource,
   onAdd,
 }: {
   state?: "queuing" | "queued";
@@ -1226,7 +1265,9 @@ function OnlineActionButton({
   isLoadingPreview?: boolean;
   previewLabel?: string;
   stopLabel?: string;
+  chooseSourceLabel?: string;
   onPreview?: () => void;
+  onChooseSource?: () => void;
   onAdd: () => void;
 }) {
   return (
@@ -1251,6 +1292,22 @@ function OnlineActionButton({
             <span className="text-[9.5px] leading-none">{isPreviewing ? "❚❚" : "▶"}</span>
           )}
           <span>{isPreviewing ? stopLabel : previewLabel}</span>
+        </button>
+      )}
+
+      {state !== "queued" && onChooseSource && (
+        <button
+          type="button"
+          disabled={state === "queuing"}
+          onClick={(e) => {
+            e.stopPropagation();
+            onChooseSource();
+          }}
+          aria-label={chooseSourceLabel}
+          title={chooseSourceLabel}
+          className="press inline-flex h-8 items-center rounded-full border border-white/15 bg-white/[0.06] px-2 text-[11px] font-medium text-white/80 hover:bg-white/[0.14] hover:text-white disabled:opacity-50 sm:px-2.5 sm:text-[11.5px]"
+        >
+          {chooseSourceLabel}
         </button>
       )}
 

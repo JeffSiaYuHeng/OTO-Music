@@ -6,7 +6,13 @@ import { safeJoin } from '../core/path-guard';
 import { resolveMetadata } from '../providers/index';
 import { cleanYoutubeTitle, containsChinese, sanitizeFilename, splitArtistTitle } from '../core/text';
 import type { DownloadCandidate } from '../core/types';
-import { downloadTrack, detectInputType, type ProgressEvent, type YtDlpResult } from './ytdlp';
+import {
+  DownloadCancelledError,
+  downloadTrack,
+  detectInputType,
+  type ProgressEvent,
+  type YtDlpResult,
+} from './ytdlp';
 import { resolveSpotifyTrack, searchCandidates } from './candidates';
 import { deriveFilename, writeTags } from './tagger';
 import { verifyDownload, type VerifyResult } from './verify';
@@ -90,8 +96,10 @@ export async function runDownloadPipeline(
   onProgress: (e: ProgressEvent) => void,
   expectedDuration?: number,
   scope: UserScope = DEFAULT_SCOPE,
-  options?: { directUrl?: string },
+  options?: { directUrl?: string; signal?: AbortSignal },
 ): Promise<PipelineResult> {
+  const signal = options?.signal;
+  if (signal?.aborted) throw new DownloadCancelledError();
   const directUrl = options?.directUrl?.trim() || '';
   const isSpotifyUrl = !directUrl && inputType === 'spotify';
   let effectiveQuery = query.trim();
@@ -117,7 +125,7 @@ export async function runDownloadPipeline(
 
   if (isDirectUrl) {
     const targetUrl = directUrl || effectiveQuery;
-    source = await downloadTrack(targetUrl, 'youtube', onProgress);
+    source = await downloadTrack(targetUrl, 'youtube', onProgress, { signal });
   } else {
     // Fast pre-search: fetch lightweight metadata for Top 5 YouTube + Top 3 SoundCloud
     // BEFORE downloading a single byte of audio.
@@ -127,6 +135,7 @@ export async function runDownloadPipeline(
       limitYt: 5,
       limitSc: 3,
     });
+    if (signal?.aborted) throw new DownloadCancelledError();
 
     const isHighConfidence = (c: DownloadCandidate | undefined): c is DownloadCandidate =>
       Boolean(c && c.score >= 52 && (c.duration === 0 || (c.duration >= 45 && c.duration <= 20 * 60)));
@@ -141,13 +150,17 @@ export async function runDownloadPipeline(
       let downloaded: YtDlpResult | null = null;
       let lastErr: unknown = null;
       for (const pick of autoPicks) {
+        if (signal?.aborted) throw new DownloadCancelledError();
         try {
           onProgress({
             message: `Downloading from ${pick.source === 'soundcloud' ? 'SoundCloud' : 'YouTube'}: ${pick.title}`,
           });
-          downloaded = await downloadTrack(pick.url, 'youtube', onProgress);
+          downloaded = await downloadTrack(pick.url, 'youtube', onProgress, { signal });
           break;
         } catch (err) {
+          if (err instanceof DownloadCancelledError || signal?.aborted) {
+            throw new DownloadCancelledError();
+          }
           lastErr = err;
         }
       }
@@ -167,6 +180,7 @@ export async function runDownloadPipeline(
       // Fallback to legacy yt-dlp search loop if flat search returned nothing
       const expectedTitle = splitArtistTitle(effectiveQuery).title || effectiveQuery;
       source = await downloadTrack(effectiveQuery, effectiveInputType, onProgress, {
+        signal,
         validate: (candidate) => {
           const check = verifyDownload(
             { title: candidate.rawTitle, artist: candidate.uploader, duration: candidate.duration },

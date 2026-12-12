@@ -128,13 +128,17 @@ export default function SourcePickerModal({
               {candidates.map((c) => {
                 const isPicking = pickingUrl === c.url;
                 const isYt = c.source === "youtube";
+                const delta =
+                  expectedDuration && expectedDuration > 0 && c.duration > 0
+                    ? Math.round(c.duration - expectedDuration)
+                    : null;
                 return (
-                  <li key={c.url}>
+                  <li key={c.url} className="flex items-center gap-1.5">
                     <button
                       type="button"
                       disabled={Boolean(pickingUrl)}
                       onClick={() => void handlePick(c)}
-                      className={`press flex w-full items-center gap-3 rounded-2xl border p-2.5 text-left transition-colors disabled:opacity-50 ${
+                      className={`press flex min-w-0 flex-1 items-center gap-3 rounded-2xl border p-2.5 text-left transition-colors disabled:opacity-50 ${
                         c.recommended
                           ? "border-[var(--tint)]/45 bg-[var(--tint)]/[0.08] hover:bg-[var(--tint)]/[0.14]"
                           : "border-white/[0.07] bg-white/[0.03] hover:bg-white/[0.08]"
@@ -181,12 +185,25 @@ export default function SourcePickerModal({
                               ★ {t("dl.recommended")}
                             </span>
                           )}
+                          {delta !== null && (
+                            <span
+                              className={`tabular rounded px-1.5 py-0.5 text-[10px] font-medium leading-none ${
+                                Math.abs(delta) <= 8
+                                  ? "bg-[var(--success)]/15 text-[var(--success)]"
+                                  : Math.abs(delta) <= 25
+                                    ? "bg-white/10 text-white/70"
+                                    : "bg-[var(--warning)]/15 text-[var(--warning)]"
+                              }`}
+                            >
+                              {Math.abs(delta) <= 3 ? "≈" : delta > 0 ? `+${delta}s` : `${delta}s`}
+                            </span>
+                          )}
                           {c.uploader && <span className="truncate">{c.uploader}</span>}
                         </div>
                       </div>
 
                       {/* Action indicator */}
-                      <div className="shrink-0 pr-1">
+                      <div className="shrink-0 pr-0.5">
                         {isPicking ? (
                           <span className="block size-4 animate-spin rounded-full border-2 border-[var(--tint)] border-t-transparent" />
                         ) : (
@@ -196,6 +213,17 @@ export default function SourcePickerModal({
                         )}
                       </div>
                     </button>
+
+                    <a
+                      href={c.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open ${c.title}`}
+                      title="Open original link"
+                      className="press grid size-9 shrink-0 place-items-center rounded-full border border-white/[0.08] bg-white/[0.04] text-[12px] text-white/60 hover:bg-white/[0.12] hover:text-white"
+                    >
+                      ↗
+                    </a>
                   </li>
                 );
               })}

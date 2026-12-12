@@ -105,11 +105,20 @@ export type Source = 'youtube' | 'soundcloud';
  */
 export type Validator = (result: YtDlpResult) => boolean;
 
+export class DownloadCancelledError extends Error {
+  constructor() {
+    super('Download cancelled');
+    this.name = 'DownloadCancelledError';
+  }
+}
+
 export interface DownloadOptions {
   /** Reject a result that does not look like the requested track. */
   validate?: Validator;
   /** Sources to try, in order. Defaults to YouTube then SoundCloud. */
   sources?: Source[];
+  /** Optional AbortSignal to kill the running yt-dlp process immediately. */
+  signal?: AbortSignal;
 }
 
 function searchPrefix(source: Source): string {
@@ -122,9 +131,11 @@ export async function downloadTrack(
   onProgress: (e: ProgressEvent) => void,
   options: DownloadOptions = {},
 ): Promise<YtDlpResult> {
+  if (options.signal?.aborted) throw new DownloadCancelledError();
+
   // A direct URL is unambiguous: fetch exactly it, no searching, no sources.
   if (inputType === 'youtube' || /^https?:\/\//.test(query.trim())) {
-    return attemptDownload(query, inputType, query, onProgress, options.validate, 'youtube');
+    return attemptDownload(query, inputType, query, onProgress, options.validate, 'youtube', options.signal);
   }
 
   const sources = options.sources ?? (['youtube', 'soundcloud'] as Source[]);
@@ -137,14 +148,26 @@ export async function downloadTrack(
   // than one that found the wrong version of it.
   for (const source of sources) {
     for (let i = 0; i < variants.length; i += 1) {
+      if (options.signal?.aborted) throw new DownloadCancelledError();
       const variant = variants[i];
       const label = source === 'soundcloud' ? 'SoundCloud' : 'YouTube';
       if (i > 0) onProgress({ message: `${label}: retrying with "${variant}"…` });
 
       try {
-        const result = await attemptDownload(variant, inputType, variant, onProgress, options.validate, source);
+        const result = await attemptDownload(
+          variant,
+          inputType,
+          variant,
+          onProgress,
+          options.validate,
+          source,
+          options.signal,
+        );
         return result;
       } catch (error) {
+        if (error instanceof DownloadCancelledError || options.signal?.aborted) {
+          throw new DownloadCancelledError();
+        }
         const message = error instanceof Error ? error.message : String(error);
 
         // "rejected" is our own signal that the download succeeded but the
@@ -174,7 +197,9 @@ async function attemptDownload(
   onProgress: (e: ProgressEvent) => void,
   validate?: Validator,
   source: Source = 'youtube',
+  signal?: AbortSignal,
 ): Promise<YtDlpResult> {
+  if (signal?.aborted) throw new DownloadCancelledError();
   const ytdlp = requireBinary(process.env.YTDLP_PATH, 'yt-dlp');
   const ffmpeg = requireBinary(process.env.FFMPEG_PATH, 'ffmpeg');
 
@@ -211,7 +236,13 @@ async function attemptDownload(
     buildTarget(target, inputType, source),
   ];
 
-  const stdout = await runProcess(ytdlp, args, onProgress);
+  let stdout: string;
+  try {
+    stdout = await runProcess(ytdlp, args, onProgress, signal);
+  } catch (err) {
+    await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
 
   // The template prints one compact JSON object. Progress lines are filtered
   // out above, so take the last object that parses rather than assuming the
@@ -276,8 +307,14 @@ function runProcess(
   bin: string,
   args: string[],
   onProgress: (e: ProgressEvent) => void,
+  signal?: AbortSignal,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DownloadCancelledError());
+      return;
+    }
+
     const child = spawn(bin, args, {
       env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -291,9 +328,27 @@ function runProcess(
     // emitted as garbage.
     const tails: Record<'out' | 'err', string> = { out: '', err: '' };
 
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      child.kill('SIGTERM');
+      reject(new DownloadCancelledError());
+    };
+
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
+      cleanup();
       child.kill('SIGTERM');
       reject(new Error(`Download timed out after ${DOWNLOAD_TIMEOUT_MS} ms`));
     }, DOWNLOAD_TIMEOUT_MS);
@@ -320,14 +375,14 @@ function runProcess(
     child.on('error', (e) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup();
       reject(e);
     });
 
     child.on('close', (code) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup();
       for (const sink of ['out', 'err'] as const) {
         if (tails[sink]) handleLine(tails[sink]);
       }

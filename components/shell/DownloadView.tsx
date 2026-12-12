@@ -333,6 +333,8 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
           duplicates: Record<string, DuplicateMatch[]>;
           task: DownloadTask | null;
           alreadyQueued?: boolean;
+          batchCount?: number;
+          skippedCount?: number;
         }>("/api/download", {
           method: "POST",
           body: JSON.stringify({ query: value, force, priority }),
@@ -344,14 +346,18 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
         }
         setDupes(null);
         setRawQuery("");
-        toast(
-          result.alreadyQueued
-            ? t("dl.alreadyQueued", { title: value })
-            : priority
-              ? t("dl.prioritizedToast")
-              : "Download queued",
-          result.alreadyQueued ? "info" : "success",
-        );
+        if (typeof result.batchCount === "number" && result.batchCount > 0) {
+          toast(t("dl.batchQueued", { count: result.batchCount }), "success");
+        } else {
+          toast(
+            result.alreadyQueued
+              ? t("dl.alreadyQueued", { title: value })
+              : priority
+                ? t("dl.prioritizedToast")
+                : "Download queued",
+            result.alreadyQueued ? "info" : "success",
+          );
+        }
         onRefreshTasks();
         setMode("status");
         return;

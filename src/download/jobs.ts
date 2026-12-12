@@ -6,7 +6,7 @@ import { DOWNLOAD_QUEUE_FILE, MAX_CONCURRENT_DOWNLOADS } from '../core/config';
 import { DEFAULT_ADMIN_ID, getUserScope } from '../core/users';
 import type { DownloadTask, TaskStatus } from '../core/types';
 import { NeedsSelectionError, runDownloadPipeline } from './pipeline';
-import { detectInputType } from './ytdlp';
+import { DownloadCancelledError, detectInputType } from './ytdlp';
 import { regenerateCatalog } from '../library/catalog';
 
 interface InternalTask extends DownloadTask {
@@ -29,6 +29,7 @@ interface PersistedQueueEntry {
 const ACTIVE_STATUSES = new Set<TaskStatus>(['queued', 'running', 'downloading', 'tagging', 'needs_selection']);
 
 const tasks = new Map<string, InternalTask>();
+const activeControllers = new Map<string, AbortController>();
 const queue: string[] = [];
 let running = 0;
 let maxConcurrent = MAX_CONCURRENT_DOWNLOADS;
@@ -260,6 +261,13 @@ export function cancelTask(id: string, userId?: string): boolean {
     schedulePersist();
     return true;
   }
+  if (task.status === 'downloading' || task.status === 'running' || task.status === 'tagging') {
+    const controller = activeControllers.get(id);
+    if (controller) controller.abort();
+    patch(id, { status: 'cancelled', priority: false, speed: '', eta: '', message: 'Cancelled by user' });
+    schedulePersist();
+    return true;
+  }
   return false;
 }
 
@@ -484,6 +492,8 @@ async function execute(id: string): Promise<void> {
   if (!task) return;
 
   const scope = getUserScope(task.userId);
+  const controller = new AbortController();
+  activeControllers.set(id, controller);
   patch(id, { status: 'downloading', message: 'Starting download…' });
   schedulePersist();
 
@@ -492,6 +502,7 @@ async function execute(id: string): Promise<void> {
       task.query,
       task.inputType,
       (e) => {
+        if (controller.signal.aborted) return;
         if (e.percent !== undefined) {
           patch(id, {
             status: 'downloading' as TaskStatus,
@@ -506,8 +517,10 @@ async function execute(id: string): Promise<void> {
       },
       task.expectedDuration,
       scope,
-      { directUrl: task.directUrl },
+      { directUrl: task.directUrl, signal: controller.signal },
     );
+
+    if (controller.signal.aborted) return;
 
     const mismatch = result.verification && !result.verification.ok;
     patch(id, {
@@ -525,6 +538,17 @@ async function execute(id: string): Promise<void> {
 
     void regenerateCatalog(scope).catch(() => {});
   } catch (error) {
+    if (error instanceof DownloadCancelledError || controller.signal.aborted) {
+      patch(id, {
+        status: 'cancelled',
+        priority: false,
+        speed: '',
+        eta: '',
+        message: 'Cancelled by user',
+      });
+      schedulePersist();
+      return;
+    }
     if (error instanceof NeedsSelectionError) {
       patch(id, {
         status: 'needs_selection',
@@ -546,6 +570,8 @@ async function execute(id: string): Promise<void> {
       message: 'Download failed',
     });
     schedulePersist();
+  } finally {
+    activeControllers.delete(id);
   }
 }
 

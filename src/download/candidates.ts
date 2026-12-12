@@ -250,6 +250,83 @@ export async function searchCandidates(
   return scored;
 }
 
+export function isYouTubePlaylistUrl(url: string): boolean {
+  const trimmed = url.trim();
+  return /^https?:\/\/(?:www\.|m\.|music\.)?youtube\.com\/playlist\?.*list=/i.test(trimmed);
+}
+
+/**
+ * Expand a YouTube playlist URL into individual video entries (capped at maxItems)
+ * without downloading any audio.
+ */
+export function expandYouTubePlaylist(
+  playlistUrl: string,
+  maxItems = 50,
+): Promise<Array<{ url: string; title: string; duration?: number }>> {
+  return new Promise((resolve) => {
+    let ytdlp: string;
+    try {
+      ytdlp = requireBinary(process.env.YTDLP_PATH, 'yt-dlp');
+    } catch {
+      resolve([]);
+      return;
+    }
+
+    const args = [
+      '--flat-playlist',
+      '--dump-json',
+      '--playlist-end',
+      String(maxItems),
+      '--no-warnings',
+      '--skip-download',
+      '--ignore-errors',
+      playlistUrl.trim(),
+    ];
+
+    const child = spawn(ytdlp, args, {
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+
+    let out = '';
+    let settled = false;
+
+    const parse = () => {
+      const items = parseCandidateLines(out, 'youtube');
+      return items.map((item) => ({
+        url: item.url,
+        title: item.title,
+        duration: item.duration || undefined,
+      }));
+    };
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill('SIGTERM');
+      resolve(parse());
+    }, 25_000);
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString('utf-8');
+    });
+
+    child.on('error', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve([]);
+    });
+
+    child.on('close', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(parse());
+    });
+  });
+}
+
 /**
  * Resolve a public Spotify track URL to "Artist - Title" via Spotify's oEmbed
  * and open-graph metadata so it can be downloaded through YouTube/SoundCloud.
