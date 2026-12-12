@@ -1066,10 +1066,21 @@ export default function PlayBar({
     return ratio * effectiveDuration;
   }
 
+  function canSeekTo(el: HTMLAudioElement, target: number, durHint = 0): boolean {
+    if (el.readyState < 1 || el.seekable.length === 0) return false;
+    const seekableEnd = el.seekable.end(el.seekable.length - 1);
+    if (!Number.isFinite(seekableEnd) || seekableEnd <= 0) return false;
+    const knownDur = (Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0) || durHint;
+    if (knownDur > 0 && target > seekableEnd + 1 && seekableEnd < knownDur * 0.9) {
+      return false;
+    }
+    return true;
+  }
+
   function applyPendingSeek(el: HTMLAudioElement) {
     if (pendingSeekRef.current === null) return;
-    if (el.readyState < 1 || el.seekable.length === 0) return;
     const target = pendingSeekRef.current;
+    if (!canSeekTo(el, target, effectiveDuration)) return;
     pendingSeekRef.current = null;
     try {
       seekLockUntilRef.current = performance.now() + 1500;
@@ -1097,7 +1108,7 @@ export default function PlayBar({
     }
     const audio = audioRef.current;
     if (!audio) return;
-    if (audio.readyState < 1 || audio.seekable.length === 0) {
+    if (!canSeekTo(audio, clamped, maxDur)) {
       pendingSeekRef.current = clamped;
       return;
     }
@@ -1200,6 +1211,11 @@ export default function PlayBar({
             applyPendingSeek(el);
           }}
           onCanPlay={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current) return;
+            applyPendingSeek(el);
+          }}
+          onProgress={(e) => {
             const el = e.currentTarget;
             if (el !== audioRef.current) return;
             applyPendingSeek(el);
