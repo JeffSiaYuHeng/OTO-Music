@@ -1,8 +1,11 @@
 import { withAuth, jsonOk, jsonError } from '@/src/core/api';
+import { newTaskId } from '@/src/core/ids';
+import type { DownloadTask } from '@/src/core/types';
 import { enqueueDownloadWithStatus, listTasks } from '@/src/download/jobs';
 import { expandYouTubePlaylist, isYouTubePlaylistUrl } from '@/src/download/candidates';
 import { findDuplicates } from '@/src/library/duplicates';
 import { scanLibrary } from '@/src/library/catalog';
+import { findSameServerMatch, reuseTrackIntoScope } from '@/src/library/reuse';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -58,6 +61,33 @@ export const POST = withAuth(async ({ req, user, scope }) => {
     const library = await scanLibrary(scope);
     const duplicates = findDuplicates([query], library);
     if (Object.keys(duplicates).length > 0) return jsonOk({ duplicates, task: null, alreadyQueued: false });
+  }
+
+  // Same-server instant reuse: if another user on this host already has this exact
+  // artist+title track, hard-link it into the requester's library in 0ms without yt-dlp.
+  if (!body.directUrl) {
+    const serverMatch = await findSameServerMatch(query, user.id, body.duration).catch(() => null);
+    if (serverMatch) {
+      const reused = await reuseTrackIntoScope(serverMatch, scope).catch(() => null);
+      if (reused) {
+        const now = Date.now();
+        const instantTask: DownloadTask = {
+          id: newTaskId(),
+          query,
+          inputType: 'text',
+          status: 'done',
+          method: 'server-reuse',
+          message: 'Instant add from server library',
+          progress: 100,
+          speed: '',
+          eta: '',
+          filename: reused.filename,
+          createdAt: now,
+          updatedAt: now,
+        };
+        return jsonOk({ duplicates: {}, task: instantTask, alreadyQueued: false, instant: true });
+      }
+    }
   }
 
   const { task, alreadyQueued } = enqueueDownloadWithStatus(query, body.duration, user.id, {

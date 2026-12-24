@@ -121,6 +121,7 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     "search.searchSourcesBtn": "Search YouTube & SoundCloud",
     "search.moreSourcesHint": "Can't find the version you want (cover, live, rare)?",
     "search.addedToast": "Added to queue: {title}",
+    "search.instantAddedToast": "Instantly added to Songs: {title}",
     "search.addFailed": "Failed to add",
     "search.viewProgress": "View Status",
 
@@ -433,6 +434,7 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     "search.searchSourcesBtn": "直接搜 YouTube / SoundCloud 音源",
     "search.moreSourcesHint": "没找到想要的版本（翻唱 / 现场 / 冷门曲目）？",
     "search.addedToast": "已加入添加队列：{title}",
+    "search.instantAddedToast": "已秒传添加到歌曲：{title}",
     "search.addFailed": "添加失败",
     "search.viewProgress": "查看添加进度",
 

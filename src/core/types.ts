@@ -25,7 +25,7 @@ export interface DownloadTask {
   query: string;
   inputType: 'youtube' | 'spotify' | 'text' | 'upload';
   status: TaskStatus;
-  method: 'yt-dlp' | 'ytmdl' | 'upload';
+  method: 'yt-dlp' | 'ytmdl' | 'upload' | 'server-reuse';
   message: string;
   progress: number;
   speed: string;

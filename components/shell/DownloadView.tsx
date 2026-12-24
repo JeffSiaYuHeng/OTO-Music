@@ -260,6 +260,7 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
         duplicates: Record<string, DuplicateMatch[]>;
         task: DownloadTask | null;
         alreadyQueued?: boolean;
+        instant?: boolean;
       }>("/api/download", {
         method: "POST",
         body: JSON.stringify({
@@ -274,12 +275,14 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
         toast(`Already in library: ${item.title}`, "warning");
         return;
       }
-      if (result.alreadyQueued) {
+      if (result.instant) {
+        toast(t("search.instantAddedToast", { title: item.title }), "success");
+      } else if (result.alreadyQueued) {
         toast(t("dl.alreadyQueued", { title: item.title }), "info");
       } else if (directUrl) {
         toast(t("dl.sourceSelectedToast"), "success");
       } else {
-        toast(`Queued: ${item.title}`, "success");
+        toast(t("search.addedToast", { title: item.title }), "success");
       }
       onRefreshTasks();
     } catch (error) {
