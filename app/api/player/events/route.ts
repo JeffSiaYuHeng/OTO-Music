@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { checkAuth } from '@/src/core/auth';
+import { subscribeUserEvents } from '@/src/core/events';
 import { subscribe, subscribeState, replaySince, getNowPlaying, getLatestSeq } from '@/src/player/state';
 
 export const dynamic = 'force-dynamic';
@@ -19,6 +20,7 @@ export async function GET(req: Request): Promise<Response> {
   const encoder = new TextEncoder();
   let unsubscribeCmd: (() => void) | null = null;
   let unsubscribeState: (() => void) | null = null;
+  let unsubscribeUser: (() => void) | null = null;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
 
   const stream = new ReadableStream<Uint8Array>({
@@ -42,6 +44,7 @@ export async function GET(req: Request): Promise<Response> {
 
       unsubscribeCmd = subscribe((envelope) => send({ type: 'command', ...envelope }), userId);
       unsubscribeState = subscribeState((nowPlaying) => send({ type: 'state', nowPlaying }), userId);
+      unsubscribeUser = subscribeUserEvents(userId, (ev) => send(ev));
 
       heartbeat = setInterval(() => {
         try {
@@ -54,6 +57,7 @@ export async function GET(req: Request): Promise<Response> {
     cancel() {
       unsubscribeCmd?.();
       unsubscribeState?.();
+      unsubscribeUser?.();
       if (heartbeat) clearInterval(heartbeat);
     },
   });

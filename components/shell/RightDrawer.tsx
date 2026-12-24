@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
 import { getAccessKey, thumbUrl } from "@/lib/client";
+import { getLyricOffset, setLyricOffset } from "@/lib/lyrics-offset";
 import { useLanguage } from "@/lib/i18n";
 import { usePlaybackClock } from "@/lib/playback-clock";
 import { SortableQueueList } from "./SortableQueueList";
@@ -54,6 +55,8 @@ export default function RightDrawer({
   const duration = durationProp ?? (clock.duration || song?.duration || 0);
   const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [offsetSec, setOffsetSec] = useState(0);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
   // Destructure the fields the request needs. Depending on the `song` object
@@ -67,6 +70,18 @@ export default function RightDrawer({
   const seekDuration = duration;
 
   useEffect(() => {
+    setOffsetSec(getLyricOffset(songId));
+  }, [songId]);
+
+  const adjustOffset = useCallback(
+    (delta: number) => {
+      if (!songId) return;
+      setOffsetSec((cur) => setLyricOffset(songId, delta === 0 ? 0 : cur + delta));
+    },
+    [songId],
+  );
+
+  useEffect(() => {
     if (!open || mode !== "lyrics" || !songId || !songTitle) return;
     let cancelled = false;
     setLoading(true);
@@ -77,6 +92,7 @@ export default function RightDrawer({
       album: songAlbum || "",
       duration: String(Math.round(songDuration || 0)),
     });
+    if (refreshNonce > 0) params.set("refresh", "1");
     const key = getAccessKey();
     fetch(`/api/lyrics?${params.toString()}`, {
       credentials: "same-origin",
@@ -98,18 +114,18 @@ export default function RightDrawer({
     return () => {
       cancelled = true;
     };
-  }, [open, mode, songId, songTitle, songArtist, songAlbum, songDuration]);
+  }, [open, mode, songId, songTitle, songArtist, songAlbum, songDuration, refreshNonce]);
 
   const activeIdx = useMemo(() => {
     if (!lyrics?.lines?.length) return -1;
     if (!lyrics.synced) return 0;
     let idx = -1;
     for (let i = 0; i < lyrics.lines.length; i++) {
-      if (progress + 0.25 >= lyrics.lines[i].time) idx = i;
+      if (progress + 0.25 + offsetSec >= lyrics.lines[i].time) idx = i;
       else break;
     }
     return idx;
-  }, [lyrics, progress]);
+  }, [lyrics, progress, offsetSec]);
 
   useEffect(() => {
     if (open && mode === "lyrics" && activeRef.current) {
@@ -160,14 +176,56 @@ export default function RightDrawer({
           </div>
           <div className="flex items-center gap-1">
             {mode === "lyrics" && song && (
-              <button
-                onClick={onOpenFullscreen}
-                tabIndex={open ? 0 : -1}
-                title="Open Fullscreen"
-                className="press rounded-full px-2 py-1 text-[11px] font-semibold text-label-2 hover:bg-white/10 hover:text-label"
-              >
-                Fullscreen
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => adjustOffset(-0.5)}
+                  tabIndex={open ? 0 : -1}
+                  title="Lyrics -0.5s"
+                  className="press rounded-full px-1.5 py-1 text-[10.5px] font-semibold tabular text-label-2 hover:bg-white/10 hover:text-label"
+                >
+                  -0.5s
+                </button>
+                {offsetSec !== 0 && (
+                  <button
+                    type="button"
+                    onClick={() => adjustOffset(0)}
+                    tabIndex={open ? 0 : -1}
+                    title="Reset lyrics offset"
+                    className="press rounded-full bg-white/10 px-1.5 py-0.5 text-[10.5px] font-semibold tabular text-[var(--tint-text)]"
+                  >
+                    {offsetSec > 0 ? `+${offsetSec.toFixed(1)}s` : `${offsetSec.toFixed(1)}s`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => adjustOffset(0.5)}
+                  tabIndex={open ? 0 : -1}
+                  title="Lyrics +0.5s"
+                  className="press rounded-full px-1.5 py-1 text-[10.5px] font-semibold tabular text-label-2 hover:bg-white/10 hover:text-label"
+                >
+                  +0.5s
+                </button>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => setRefreshNonce((n) => n + 1)}
+                  tabIndex={open ? 0 : -1}
+                  aria-label="Re-fetch lyrics"
+                  title="Re-fetch lyrics"
+                  className="press grid size-7 place-items-center rounded-full text-[13px] text-label-2 hover:bg-white/10 hover:text-label disabled:opacity-40"
+                >
+                  <span className={loading ? "animate-spin" : ""}>↻</span>
+                </button>
+                <button
+                  onClick={onOpenFullscreen}
+                  tabIndex={open ? 0 : -1}
+                  title="Open Fullscreen"
+                  className="press rounded-full px-2 py-1 text-[11px] font-semibold text-label-2 hover:bg-white/10 hover:text-label"
+                >
+                  Fullscreen
+                </button>
+              </>
             )}
             <button
               onClick={onClose}
@@ -223,7 +281,7 @@ export default function RightDrawer({
                         ref={isActive && lyrics.synced ? activeRef : undefined}
                         tabIndex={open ? 0 : -1}
                         onClick={() => {
-                          if (lyrics.synced) onSeek(line.time);
+                          if (lyrics.synced) onSeek(Math.max(0, line.time - offsetSec));
                         }}
                         className={`block w-full text-left font-bold leading-snug transition-all duration-300 ${
                           isActive ? "text-[18px] text-white" : "text-[16px] text-white/38 hover:text-white/75"

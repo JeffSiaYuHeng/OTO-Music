@@ -7,6 +7,42 @@ import { sanitizeFilename } from '../core/text';
 import { readTags, writeTags } from '../download/tagger';
 import { regenerateCatalog } from './catalog';
 import { recordArtistAlias } from './artist-aliases';
+import { readPlaylists, writePlaylists } from './playlists';
+import { pruneOrphanThumbs } from './thumbs';
+import { CACHE_DIR } from '../core/config';
+
+async function cleanupLyricsCache(songId: string): Promise<void> {
+  if (!songId) return;
+  const cacheKey = songId.replace(/[^a-zA-Z0-9_\u4e00-\u9fff-]/g, '_').slice(0, 120);
+  const cacheFile = path.join(CACHE_DIR, 'lyrics', `${cacheKey}.json`);
+  await fs.unlink(cacheFile).catch(() => {});
+}
+
+async function syncPlaylistsForTrack(
+  oldId: string,
+  newId: string | null,
+  scope: UserScope,
+): Promise<void> {
+  const playlists = await readPlaylists(scope);
+  let changed = false;
+  const next: Record<string, string[]> = {};
+  for (const [name, ids] of Object.entries(playlists)) {
+    if (!ids.includes(oldId)) {
+      next[name] = ids;
+      continue;
+    }
+    changed = true;
+    if (newId === null) {
+      next[name] = ids.filter((id) => id !== oldId);
+    } else {
+      const mapped = ids.map((id) => (id === oldId ? newId : id));
+      next[name] = [...new Set(mapped)];
+    }
+  }
+  if (changed) {
+    await writePlaylists(next, scope).catch(() => {});
+  }
+}
 
 async function findCoverFor(songsDir: string, base: string): Promise<string | undefined> {
   for (const ext of COVER_EXTENSIONS) {
@@ -83,6 +119,14 @@ export async function updateTrack(
     await recordArtistAlias(existing.artist, patch.artist, scope).catch(() => {});
   }
 
+  if (nextBase !== currentBase) {
+    await Promise.allSettled([
+      syncPlaylistsForTrack(currentBase, nextBase, scope),
+      cleanupLyricsCache(currentBase),
+    ]);
+    void pruneOrphanThumbs(scope.songsDir, scope.cacheDir);
+  }
+
   if (!options.skipCatalogRebuild) await regenerateCatalog(scope);
   return { filename: nextFilename };
 }
@@ -95,5 +139,10 @@ export async function deleteTrack(filename: string, scope: UserScope = DEFAULT_S
   });
   const cover = await findCoverFor(scope.songsDir, base);
   if (cover) await fs.unlink(cover).catch(() => {});
+  await Promise.allSettled([
+    syncPlaylistsForTrack(base, null, scope),
+    cleanupLyricsCache(base),
+  ]);
+  void pruneOrphanThumbs(scope.songsDir, scope.cacheDir);
   await regenerateCatalog(scope);
 }

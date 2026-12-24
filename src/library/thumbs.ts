@@ -83,3 +83,48 @@ export async function prewarmCoverThumbs(
     // non-fatal background optimization
   }
 }
+
+const COVER_EXT_SET = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+/**
+ * Remove cached thumbnails that no longer correspond to any cover image in `songsDir`.
+ */
+export async function pruneOrphanThumbs(songsDir: string, cacheDir: string): Promise<number> {
+  const thumbsRoot = path.join(cacheDir, 'thumbs');
+  let sizeDirs: string[];
+  try {
+    sizeDirs = await fsp.readdir(thumbsRoot);
+  } catch {
+    return 0;
+  }
+
+  let songEntries: string[];
+  try {
+    songEntries = await fsp.readdir(songsDir);
+  } catch {
+    return 0;
+  }
+
+  const validHashes = new Set<string>();
+  for (const name of songEntries) {
+    if (!COVER_EXT_SET.has(path.extname(name).toLowerCase())) continue;
+    const st = await fsp.stat(path.join(songsDir, name)).catch(() => null);
+    if (st?.isFile()) {
+      validHashes.add(makeThumbHash(name, st.mtimeMs));
+    }
+  }
+
+  let removed = 0;
+  for (const dir of sizeDirs) {
+    const dirPath = path.join(thumbsRoot, dir);
+    const files = await fsp.readdir(dirPath).catch(() => []);
+    for (const file of files) {
+      const hash = file.replace(/\.[^.]+$/, '');
+      if (!validHashes.has(hash)) {
+        await fsp.unlink(path.join(dirPath, file)).catch(() => {});
+        removed += 1;
+      }
+    }
+  }
+  return removed;
+}

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { api, fmtTime } from "@/lib/client";
+import { useEffect, useRef, useState } from "react";
+import { api, fmtTime, getAccessKey } from "@/lib/client";
 import { useLanguage } from "@/lib/i18n";
 import type { DownloadCandidate } from "@/src/core/types";
 
@@ -27,6 +27,51 @@ export default function SourcePickerModal({
   const [loading, setLoading] = useState(!initialCandidates || initialCandidates.length === 0);
   const [pickingUrl, setPickingUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.src = "";
+        audioRef.current = null;
+      }
+    };
+  }, []);
+
+  function togglePreview(url: string) {
+    if (previewUrl === url) {
+      audioRef.current?.pause();
+      setPreviewUrl(null);
+      setPreviewLoading(false);
+      return;
+    }
+    if (!audioRef.current) {
+      audioRef.current = new Audio();
+      audioRef.current.preload = "none";
+      audioRef.current.addEventListener("playing", () => setPreviewLoading(false));
+      audioRef.current.addEventListener("ended", () => {
+        setPreviewUrl(null);
+        setPreviewLoading(false);
+      });
+      audioRef.current.addEventListener("error", () => {
+        setPreviewUrl(null);
+        setPreviewLoading(false);
+      });
+    }
+    const key = getAccessKey();
+    const params = new URLSearchParams({ url });
+    if (key) params.set("key", key);
+    setPreviewUrl(url);
+    setPreviewLoading(true);
+    audioRef.current.src = `/api/candidates/preview?${params.toString()}`;
+    void audioRef.current.play().catch(() => {
+      setPreviewUrl(null);
+      setPreviewLoading(false);
+    });
+  }
 
   useEffect(() => {
     if (initialCandidates && initialCandidates.length > 0) {
@@ -207,11 +252,36 @@ export default function SourcePickerModal({
                         {isPicking ? (
                           <span className="block size-4 animate-spin rounded-full border-2 border-[var(--tint)] border-t-transparent" />
                         ) : (
-                          <span className="grid size-8 place-items-center rounded-full bg-white/10 text-[12px] font-bold text-white">
-                            ↓
+                          <span className="grid size-8 place-items-center rounded-full bg-[var(--tint)] text-white">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                              <path d="M9 18V5l10-2v7" />
+                              <circle cx="6" cy="18" r="3" />
+                              <path d="M19 14v6" />
+                              <path d="M16 17h6" />
+                            </svg>
                           </span>
                         )}
                       </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => togglePreview(c.url)}
+                      aria-label={previewUrl === c.url ? t("dl.stopPreviewBtn") : t("dl.previewBtn")}
+                      title={previewUrl === c.url ? t("dl.stopPreviewBtn") : t("dl.previewBtn")}
+                      className={`press grid size-9 shrink-0 place-items-center rounded-full border text-[11px] transition-colors ${
+                        previewUrl === c.url
+                          ? "border-[var(--tint)]/50 bg-[var(--tint)]/20 text-[var(--tint-text)]"
+                          : "border-white/[0.08] bg-white/[0.04] text-white/75 hover:bg-white/[0.12] hover:text-white"
+                      }`}
+                    >
+                      {previewUrl === c.url && previewLoading ? (
+                        <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                      ) : previewUrl === c.url ? (
+                        <span>❚❚</span>
+                      ) : (
+                        <span>▶</span>
+                      )}
                     </button>
 
                     <a

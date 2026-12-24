@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../types";
 import { api, fmtTime, getAccessKey, thumbUrl } from "@/lib/client";
+import { getLyricOffset, setLyricOffset } from "@/lib/lyrics-offset";
 import { useLanguage } from "@/lib/i18n";
 import { useOffline } from "@/lib/offline";
 import { usePlaybackClock } from "@/lib/playback-clock";
@@ -102,6 +103,19 @@ export default function FullscreenPlayer({
   const [mobileMode, setMobileMode] = useState<"artwork" | "lyrics" | "queue">("artwork");
   const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
   const [loadingLyrics, setLoadingLyrics] = useState(true);
+  const [lyricOffsetSec, setLyricOffsetSec] = useState(0);
+  const [lyricRefreshNonce, setLyricRefreshNonce] = useState(0);
+
+  useEffect(() => {
+    setLyricOffsetSec(getLyricOffset(song.id));
+  }, [song.id]);
+
+  const adjustLyricOffset = useCallback(
+    (delta: number) => {
+      setLyricOffsetSec((cur) => setLyricOffset(song.id, delta === 0 ? 0 : cur + delta));
+    },
+    [song.id],
+  );
   const [scrubbing, setScrubbing] = useState(false);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
   const scrubbingRef = useRef(false);
@@ -265,6 +279,7 @@ export default function FullscreenPlayer({
       album: song.album || "",
       duration: String(Math.round(song.duration || 0)),
     });
+    if (lyricRefreshNonce > 0) params.set("refresh", "1");
     const key = getAccessKey();
     fetch(`/api/lyrics?${params.toString()}`, {
       credentials: "same-origin",
@@ -286,18 +301,18 @@ export default function FullscreenPlayer({
     return () => {
       cancelled = true;
     };
-  }, [song.id, song.title, song.artist, song.album, song.duration]);
+  }, [song.id, song.title, song.artist, song.album, song.duration, lyricRefreshNonce]);
 
   const activeIdx = useMemo(() => {
     if (!lyrics?.lines?.length) return -1;
     if (!lyrics.synced) return 0;
     let idx = -1;
     for (let i = 0; i < lyrics.lines.length; i++) {
-      if (progress + 0.25 >= lyrics.lines[i].time) idx = i;
+      if (progress + 0.25 + lyricOffsetSec >= lyrics.lines[i].time) idx = i;
       else break;
     }
     return idx;
-  }, [lyrics, progress]);
+  }, [lyrics, progress, lyricOffsetSec]);
 
   useEffect(() => {
     if (rightTab === "lyrics" && activeLineRef.current) {
@@ -779,6 +794,41 @@ export default function FullscreenPlayer({
               className="no-scrollbar flex-1 overflow-y-auto py-6"
               style={{ maskImage: "linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%)" }}
             >
+              <div className="mb-3 flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => adjustLyricOffset(-0.5)}
+                  className="press rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold tabular text-white/75 hover:bg-white/20"
+                >
+                  -0.5s
+                </button>
+                {lyricOffsetSec !== 0 && (
+                  <button
+                    type="button"
+                    onClick={() => adjustLyricOffset(0)}
+                    className="press rounded-full bg-[var(--tint)]/25 px-2.5 py-1 text-[11px] font-semibold tabular text-white"
+                  >
+                    {lyricOffsetSec > 0 ? `+${lyricOffsetSec.toFixed(1)}s` : `${lyricOffsetSec.toFixed(1)}s`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => adjustLyricOffset(0.5)}
+                  className="press rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold tabular text-white/75 hover:bg-white/20"
+                >
+                  +0.5s
+                </button>
+                <button
+                  type="button"
+                  disabled={loadingLyrics}
+                  onClick={() => setLyricRefreshNonce((n) => n + 1)}
+                  aria-label="Re-fetch lyrics"
+                  title="Re-fetch lyrics"
+                  className="press grid size-7 place-items-center rounded-full bg-white/10 text-[12px] text-white/75 hover:bg-white/20 disabled:opacity-40"
+                >
+                  <span className={loadingLyrics ? "animate-spin" : ""}>↻</span>
+                </button>
+              </div>
               {loadingLyrics ? (
                 <div className="space-y-4 py-8">
                   <div className="h-7 w-4/5 animate-pulse rounded bg-white/12" />
@@ -810,7 +860,7 @@ export default function FullscreenPlayer({
                         key={`${line.time}-${i}`}
                         ref={isActive && lyrics.synced ? mobileActiveLineRef : undefined}
                         onClick={() => {
-                          if (lyrics.synced) onSeek(line.time);
+                          if (lyrics.synced) onSeek(Math.max(0, line.time - lyricOffsetSec));
                         }}
                         className={`block w-full select-none caret-transparent text-left font-bold leading-[1.3] outline-none transition-all duration-300 [-webkit-tap-highlight-color:transparent] focus:outline-none ${
                           isActive ? "text-[24px] text-white opacity-100" : "text-[21px] text-white/40"
@@ -1606,7 +1656,43 @@ export default function FullscreenPlayer({
 
         <div key={rightTab} className="flex min-h-0 w-full flex-1 flex-col self-stretch overflow-hidden" style={{ animation: "oto-tab-fade 280ms cubic-bezier(0.32, 0.72, 0, 1) both" }}>
           {rightTab === "lyrics" ? (
-            <div className="no-scrollbar flex-1 overflow-y-auto py-16 pr-2" style={{ maskImage: "linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)" }}>
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <div className="flex items-center justify-end gap-1.5 pb-2">
+                <button
+                  type="button"
+                  onClick={() => adjustLyricOffset(-0.5)}
+                  className="press rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold tabular text-white/75 hover:bg-white/20"
+                >
+                  -0.5s
+                </button>
+                {lyricOffsetSec !== 0 && (
+                  <button
+                    type="button"
+                    onClick={() => adjustLyricOffset(0)}
+                    className="press rounded-full bg-[var(--tint)]/25 px-2.5 py-1 text-[11px] font-semibold tabular text-white"
+                  >
+                    {lyricOffsetSec > 0 ? `+${lyricOffsetSec.toFixed(1)}s` : `${lyricOffsetSec.toFixed(1)}s`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => adjustLyricOffset(0.5)}
+                  className="press rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold tabular text-white/75 hover:bg-white/20"
+                >
+                  +0.5s
+                </button>
+                <button
+                  type="button"
+                  disabled={loadingLyrics}
+                  onClick={() => setLyricRefreshNonce((n) => n + 1)}
+                  aria-label="Re-fetch lyrics"
+                  title="Re-fetch lyrics"
+                  className="press grid size-7 place-items-center rounded-full bg-white/10 text-[12px] text-white/75 hover:bg-white/20 disabled:opacity-40"
+                >
+                  <span className={loadingLyrics ? "animate-spin" : ""}>↻</span>
+                </button>
+              </div>
+              <div className="no-scrollbar flex-1 overflow-y-auto py-12 pr-2" style={{ maskImage: "linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)" }}>
               {loadingLyrics ? (
                 <div className="space-y-6 py-12">
                   <div className="h-8 w-3/4 animate-pulse rounded-lg bg-white/12" />
@@ -1639,7 +1725,7 @@ export default function FullscreenPlayer({
                         key={`${line.time}-${i}`}
                         ref={isActive && lyrics.synced ? activeLineRef : undefined}
                         onClick={() => {
-                          if (lyrics.synced) onSeek(line.time);
+                          if (lyrics.synced) onSeek(Math.max(0, line.time - lyricOffsetSec));
                         }}
                         className={`block w-full origin-left select-none caret-transparent text-left font-bold leading-[1.28] tracking-tight outline-none transition-all duration-300 [-webkit-tap-highlight-color:transparent] focus:outline-none ${
                           isActive
@@ -1663,6 +1749,7 @@ export default function FullscreenPlayer({
                   <p className="mt-2 text-sm text-white/40">Searched LRCLIB &amp; NetEase for “{song.title}”</p>
                 </div>
               )}
+            </div>
             </div>
           ) : (
             <div className="no-scrollbar flex-1 overflow-y-auto py-6">

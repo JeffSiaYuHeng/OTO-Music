@@ -77,6 +77,9 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const [deletingPlaylist, setDeletingPlaylist] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const tasksInFlightRef = useRef(false);
+  const sseConnectedRef = useRef(false);
+  const syncedAtRef = useRef(syncedAt);
+  syncedAtRef.current = syncedAt;
   const restoredTrackRef = useRef(false);
 
   // Mirror library & playlists into IndexedDB so cold-booting PWA in Airplane Mode has full catalog
@@ -201,6 +204,44 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     }
   }, []);
 
+  // Subscribe to real-time task & library SSE events when online
+  useEffect(() => {
+    if (!isOnline || typeof EventSource === "undefined") return;
+    const key = getAccessKey();
+    const url = key ? `/api/player/events?key=${encodeURIComponent(key)}` : "/api/player/events";
+    const es = new EventSource(url);
+    es.onopen = () => {
+      sseConnectedRef.current = true;
+    };
+    es.onerror = () => {
+      sseConnectedRef.current = false;
+    };
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as {
+          type?: string;
+          tasks?: DownloadTask[];
+          generatedAt?: number;
+        };
+        if (msg.type === "tasks" && Array.isArray(msg.tasks)) {
+          setTasks(msg.tasks);
+        } else if (
+          msg.type === "library" &&
+          typeof msg.generatedAt === "number" &&
+          msg.generatedAt > syncedAtRef.current
+        ) {
+          void refreshLibrary();
+        }
+      } catch {
+        // ignore malformed frame
+      }
+    };
+    return () => {
+      sseConnectedRef.current = false;
+      es.close();
+    };
+  }, [isOnline, hasKey, refreshLibrary]);
+
   useEffect(() => {
     const active = tasks.some(
       (t) => t.status === "queued" || t.status === "running" || t.status === "downloading" || t.status === "tagging",
@@ -214,9 +255,10 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     }
     if (pollRef.current) return;
     pollRef.current = setInterval(() => {
+      if (sseConnectedRef.current) return;
       if (typeof document !== "undefined" && document.hidden) return;
       void refreshTasks();
-    }, 1500);
+    }, 6000);
     return () => {
       if (pollRef.current) {
         clearInterval(pollRef.current);

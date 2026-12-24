@@ -201,6 +201,19 @@ function SearchView({
   );
   const [menuSong, setMenuSong] = useState<Song | null>(null);
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
+  const [dupePrompt, setDupePrompt] = useState<{
+    item: {
+      id: string;
+      title: string;
+      artist: string;
+      album: string;
+      coverUrl: string;
+      query: string;
+      previewUrl: string;
+      duration?: number;
+    };
+    matches: DuplicateMatch[];
+  } | null>(null);
   const [sourcePickerItem, setSourcePickerItem] = useState<{
     id: string;
     title: string;
@@ -365,8 +378,9 @@ function SearchView({
       duration?: number;
     },
     directUrl?: string,
+    force = false,
   ) {
-    if (!directUrl && (queuedIds[item.id] || inFlightDownloadRef.current.has(item.id))) return;
+    if (!directUrl && !force && (queuedIds[item.id] || inFlightDownloadRef.current.has(item.id))) return;
     inFlightDownloadRef.current.add(item.id);
     setQueuedIds((p) => ({ ...p, [item.id]: "queuing" }));
     pushRecent({
@@ -392,11 +406,17 @@ function SearchView({
           duration: item.duration || undefined,
           directUrl,
           priority: Boolean(directUrl),
+          force,
         }),
       });
-      if (Object.keys(result.duplicates || {}).length > 0) {
-        toast(`${t("dl.alreadyInLibrary")}：${item.title}`, "warning");
-        setQueuedIds((p) => ({ ...p, [item.id]: "queued" }));
+      if (!force && Object.keys(result.duplicates || {}).length > 0) {
+        setQueuedIds((p) => {
+          const next = { ...p };
+          delete next[item.id];
+          return next;
+        });
+        const flatMatches = Object.values(result.duplicates).flat().slice(0, 3);
+        setDupePrompt({ item, matches: flatMatches });
         return;
       }
       setQueuedIds((p) => ({ ...p, [item.id]: "queued" }));
@@ -1158,6 +1178,66 @@ function SearchView({
                 />
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {dupePrompt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("dl.dupeDetected")}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm sm:items-center sm:p-4"
+          onClick={() => setDupePrompt(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-3xl border border-white/10 bg-[#1e1e23] p-5 shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[16px] font-bold text-white">{t("dl.dupeDetected")}</h3>
+            <p className="mt-1 text-[13px] text-white/60">
+              {dupePrompt.item.artist ? `${dupePrompt.item.artist} — ` : ""}
+              {dupePrompt.item.title}
+            </p>
+            {dupePrompt.matches.length > 0 && (
+              <ul className="mt-3 space-y-1.5 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-2.5 text-[12px] text-white/75">
+                {dupePrompt.matches.map((m, i) => (
+                  <li key={`${m.filename}-${i}`} className="truncate">
+                    • {m.song.artist} — {m.song.title}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDupePrompt(null)}
+                className="press rounded-full border border-white/15 bg-white/[0.06] px-4 py-2 text-[12.5px] font-medium text-white/80 hover:bg-white/[0.12]"
+              >
+                {t("dl.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = dupePrompt.item;
+                  setDupePrompt(null);
+                  setSourcePickerItem(target);
+                }}
+                className="press rounded-full border border-white/15 bg-white/[0.08] px-4 py-2 text-[12.5px] font-medium text-white hover:bg-white/[0.16]"
+              >
+                {t("dl.chooseSource")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = dupePrompt.item;
+                  setDupePrompt(null);
+                  void enqueueOnline(target, undefined, true);
+                }}
+                className="press rounded-full bg-[var(--tint)] px-4 py-2 text-[12.5px] font-semibold text-white hover:brightness-110"
+              >
+                {t("dl.downloadAnyway")}
+              </button>
+            </div>
           </div>
         </div>
       )}

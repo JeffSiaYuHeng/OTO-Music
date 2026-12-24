@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { newTaskId } from '../core/ids';
+import { emitUserTasks } from '../core/events';
 import { DOWNLOAD_QUEUE_FILE, MAX_CONCURRENT_DOWNLOADS } from '../core/config';
 import { DEFAULT_ADMIN_ID, getUserScope } from '../core/users';
 import type { DownloadTask, TaskStatus } from '../core/types';
@@ -202,10 +203,21 @@ function prune(): void {
   for (const t of finished.slice(0, tasks.size - MAX_KEPT)) tasks.delete(t.id);
 }
 
+const lastTaskPushByUser = new Map<string, number>();
+
+function notifyTasks(userId: string, immediate: boolean): void {
+  const now = Date.now();
+  const last = lastTaskPushByUser.get(userId) ?? 0;
+  if (!immediate && now - last < 350) return;
+  lastTaskPushByUser.set(userId, now);
+  emitUserTasks(userId, listTasks(userId));
+}
+
 function patch(id: string, changes: Partial<InternalTask>): void {
   const current = tasks.get(id);
   if (!current) return;
   tasks.set(id, { ...current, ...changes, updatedAt: Date.now() });
+  notifyTasks(current.userId, Boolean(changes.status));
 }
 
 export function findActiveTask(query: string, userId: string = DEFAULT_ADMIN_ID): InternalTask | undefined {

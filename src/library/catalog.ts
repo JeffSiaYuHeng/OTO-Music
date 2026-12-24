@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseFile } from 'music-metadata';
 import { AUDIO_EXTENSIONS } from '../core/config';
+import { emitUserLibrary } from '../core/events';
 import { DEFAULT_SCOPE, type UserScope } from '../core/users';
 import type { LibraryCatalog, Song, SongDetail } from '../core/types';
 
@@ -151,6 +152,7 @@ export function regenerateCatalog(scope: UserScope = DEFAULT_SCOPE): Promise<Lib
     const catalog: LibraryCatalog = { generatedAt: Date.now(), songs };
     await fs.mkdir(scope.cacheDir, { recursive: true });
     await fs.writeFile(scope.catalogFile, `${JSON.stringify(catalog, null, 2)}\n`);
+    emitUserLibrary(scope.userId, catalog.generatedAt);
     return catalog;
   })().finally(() => {
     generatingByUser.delete(scope.userId);
