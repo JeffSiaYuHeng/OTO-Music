@@ -750,9 +750,15 @@ export default function DownloadView({ tasks, onRefreshTasks, onLibraryChanged }
                               <button
                                 type="button"
                                 onClick={() => void enqueueItem(item)}
-                                className="press shrink-0 rounded-full bg-[var(--tint)] px-3.5 py-1.5 text-xs font-semibold text-white hover:brightness-110 sm:px-4"
+                                className="press inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--tint)] px-3.5 py-1.5 text-xs font-semibold text-white hover:brightness-110 sm:px-4"
                               >
-                                + {t("dl.downloadBtn")}
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                                  <path d="M9 18V5l10-2v7" />
+                                  <circle cx="6" cy="18" r="3" />
+                                  <path d="M19 14v6" />
+                                  <path d="M16 17h6" />
+                                </svg>
+                                <span>{t("dl.downloadBtn")}</span>
                               </button>
                             </div>
                           )}

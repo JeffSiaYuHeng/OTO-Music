@@ -145,7 +145,7 @@ function Sidebar({
 }: SidebarProps) {
   const { t } = useLanguage();
   const { isStandalone, installed, triggerInstall } = usePwaInstall();
-  const { cachedIds } = useOffline();
+  const { cachedIds, autoCacheEnabled } = useOffline();
   const showInstallBtn = !isStandalone && !installed;
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
@@ -279,17 +279,19 @@ function Sidebar({
             badge={favoriteCount}
             onClick={() => onPlaylist("Favourite Songs")}
           />
-          <Row
-            collapsed={collapsed}
-            active={!playlist && view === "offline"}
-            icon={<NavIcon id="offline" active={!playlist && view === "offline"} />}
-            label={t("offline.navLabel")}
-            badge={cachedIds.size}
-            onClick={() => {
-              onPlaylist(null);
-              onView("offline");
-            }}
-          />
+          {(autoCacheEnabled || cachedIds.size > 0) && (
+            <Row
+              collapsed={collapsed}
+              active={!playlist && view === "offline"}
+              icon={<NavIcon id="offline" active={!playlist && view === "offline"} />}
+              label={t("offline.navLabel")}
+              badge={cachedIds.size}
+              onClick={() => {
+                onPlaylist(null);
+                onView("offline");
+              }}
+            />
+          )}
           {[
             { id: "recent" as const, label: t("nav.recent") },
             { id: "artists" as const, label: t("nav.artists") },

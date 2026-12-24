@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { api, setAccessKey, getAccessKey } from "@/lib/client";
 import { ToastProvider, useToast } from "./Toast";
 import { LanguageProvider, useLanguage } from "@/lib/i18n";
-import { loadLibrarySnapshot, saveLibrarySnapshot, useOffline } from "@/lib/offline";
+import { loadLibrarySnapshot, offlineManager, saveLibrarySnapshot, useOffline } from "@/lib/offline";
 import Sidebar, { type LibraryView } from "./shell/Sidebar";
 import HomeView from "./shell/HomeView";
 import TrackList from "./shell/TrackList";
@@ -48,7 +48,7 @@ export default function MusicApp(props: MusicAppProps) {
 function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, initialKey, userName }: MusicAppProps) {
   const toast = useToast();
   const { t } = useLanguage();
-  const { isOnline, cachedIds, batchProgress } = useOffline();
+  const { ready: offlineReady, isOnline, autoCacheEnabled, cachedIds, batchProgress } = useOffline();
   const [offlineFilter, setOfflineFilter] = useState(false);
   const [hasKey, setHasKey] = useState(false);
   const [songs, setSongs] = useState<Song[]>(initialSongs);
@@ -81,10 +81,11 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
 
   // Mirror library & playlists into IndexedDB so cold-booting PWA in Airplane Mode has full catalog
   useEffect(() => {
-    if (songs.length > 0) {
+    if (syncedAt > 0) {
       void saveLibrarySnapshot(songs, playlistMap, syncedAt);
       return;
     }
+    if (songs.length > 0) return;
     void loadLibrarySnapshot().then((snap) => {
       if (snap && snap.songs.length > 0) {
         setSongs((cur) => (cur.length > 0 ? cur : snap.songs));
@@ -94,9 +95,22 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
     });
   }, [songs, playlistMap, syncedAt]);
 
+  // Prune offline-cached entries that no longer exist in the authoritative server catalog
+  useEffect(() => {
+    if (!offlineReady || !isOnline || syncedAt <= 0) return;
+    const validIds = new Set(songs.map((s) => s.id));
+    void offlineManager.pruneMissingSongs(validIds);
+  }, [offlineReady, isOnline, syncedAt, songs]);
+
   useEffect(() => {
     if (isOnline) setOfflineFilter(false);
   }, [isOnline]);
+
+  useEffect(() => {
+    if (view === "offline" && !autoCacheEnabled && cachedIds.size === 0) {
+      setView("home");
+    }
+  }, [view, autoCacheEnabled, cachedIds.size]);
   // Idle prefetch lazy chunks after first paint so view opens feel 0ms
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -662,6 +676,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   async function handleDelete(song: Song) {
     try {
       await api("/api/delete", { method: "POST", body: JSON.stringify({ filename: `${song.id}.mp3` }) });
+      await offlineManager.removeSong(song.id);
       toast("Deleted", "success");
       setDeleting(null);
       await refreshLibrary();
@@ -998,6 +1013,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           ) : view === "search" && !playlist && !openGroup ? (
             <SearchView
               songs={songs}
+              tasks={tasks}
               currentId={current?.id}
               playing={isPlayingCurrent}
               favoriteIds={favoriteIds}
@@ -1010,6 +1026,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
                 setOpenGroup(null);
                 setView(prevViewRef.current === "search" ? "home" : prevViewRef.current);
               }}
+              onOpenDownload={() => setView("download")}
               onPlay={play}
               onOpenGroup={setOpenGroup}
               onPlayNext={handlePlayNext}

@@ -69,6 +69,7 @@ interface DuplicateMatch {
 
 interface SearchViewProps {
   songs: Song[];
+  tasks?: DownloadTask[];
   currentId?: string;
   playing: boolean;
   favoriteIds: Set<string>;
@@ -78,6 +79,7 @@ interface SearchViewProps {
   onQueryChange: (q: string) => void;
   onScopeChange: (s: SearchScope) => void;
   onClose: () => void;
+  onOpenDownload?: () => void;
   onPlay: (song: Song, context?: Song[]) => void;
   onOpenGroup: (group: Group) => void;
   onPlayNext: (song: Song) => void;
@@ -134,6 +136,7 @@ function albumArtistLabel(group: Group): string {
 
 function SearchView({
   songs,
+  tasks = [],
   currentId,
   playing,
   favoriteIds,
@@ -143,6 +146,7 @@ function SearchView({
   onQueryChange,
   onScopeChange,
   onClose,
+  onOpenDownload,
   onPlay,
   onOpenGroup,
   onPlayNext,
@@ -165,6 +169,33 @@ function SearchView({
   const [onlineSearchedQuery, setOnlineSearchedQuery] = useState("");
   const [queuedIds, setQueuedIds] = useState<Record<string, "queuing" | "queued">>({});
   const inFlightDownloadRef = useRef<Set<string>>(new Set());
+
+  const taskByQuery = useMemo(() => {
+    const map = new Map<string, DownloadTask>();
+    for (const task of tasks) {
+      const key = normalizeMatch(task.query);
+      if (!key) continue;
+      const existing = map.get(key);
+      // Prefer active or most recent task for the same normalized query
+      if (!existing || task.updatedAt > existing.updatedAt) {
+        map.set(key, task);
+      }
+    }
+    return map;
+  }, [tasks]);
+
+  const activeTasksCount = useMemo(
+    () =>
+      tasks.filter(
+        (tk) =>
+          tk.status === "queued" ||
+          tk.status === "running" ||
+          tk.status === "downloading" ||
+          tk.status === "tagging" ||
+          tk.status === "needs_selection",
+      ).length,
+    [tasks],
+  );
   const [previewSnap, setPreviewSnap] = useState<PreviewSnapshot>(() =>
     previewController.getSnapshot(),
   );
@@ -364,7 +395,7 @@ function SearchView({
         }),
       });
       if (Object.keys(result.duplicates || {}).length > 0) {
-        toast(`Already in library: ${item.title}`, "warning");
+        toast(`${t("dl.alreadyInLibrary")}：${item.title}`, "warning");
         setQueuedIds((p) => ({ ...p, [item.id]: "queued" }));
         return;
       }
@@ -374,11 +405,11 @@ function SearchView({
       } else if (directUrl) {
         toast(t("dl.sourceSelectedToast"), "success");
       } else {
-        toast(`Added to downloads: ${item.title}`, "success");
+        toast(t("search.addedToast", { title: item.title }), "success");
       }
       onRefreshTasks();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Download failed", "error");
+      toast(error instanceof Error ? error.message : t("search.addFailed"), "error");
       setQueuedIds((p) => {
         const next = { ...p };
         delete next[item.id];
@@ -701,6 +732,7 @@ function SearchView({
                           right={
                             <OnlineActionButton
                               state={dlState}
+                              task={taskByQuery.get(normalizeMatch(entry.query))}
                               hasPreview={Boolean(entry.previewUrl)}
                               isPreviewing={isEntryPreviewing}
                               isLoadingPreview={isEntryLoading}
@@ -709,6 +741,7 @@ function SearchView({
                               onPreview={() => togglePreview(entry)}
                               onChooseSource={() => setSourcePickerItem(entry)}
                               chooseSourceLabel={t("dl.chooseSource")}
+                              addLabel={t("dl.downloadBtn")}
                               onAdd={() => void enqueueOnline(entry)}
                             />
                           }
@@ -790,6 +823,23 @@ function SearchView({
           ) : (
             /* Typing in OTO Music (online catalog) */
             <div className="border-t border-white/[0.11]">
+              {activeTasksCount > 0 && onOpenDownload && (
+                <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-white/[0.03] px-4 py-2 text-[12px] md:px-6">
+                  <span className="flex items-center gap-2 text-white/75">
+                    <span className="size-2 animate-pulse rounded-full bg-[var(--tint)]" />
+                    {activeTasksCount === 1
+                      ? t("dl.inProgressSingle")
+                      : t("dl.inProgress", { count: activeTasksCount })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenDownload}
+                    className="press font-semibold text-[var(--tint-text)] hover:underline"
+                  >
+                    {t("search.viewProgress")} →
+                  </button>
+                </div>
+              )}
               {searchingOnline ? (
                 <div className="divide-y divide-white/[0.08]">
                   {Array.from({ length: 6 }).map((_, i) => (
@@ -804,103 +854,153 @@ function SearchView({
                 </div>
               ) : onlineResults.length === 0 && onlineSearchedQuery === trimmed ? (
                 <div className="px-6 py-16 text-center">
-                  <p className="text-[16px] font-semibold text-white/80">No Results</p>
-                  <p className="mt-1 text-[13.5px] text-white/45">
-                    No online matches found for “{trimmed}”.
+                  <p className="text-[16px] font-semibold text-white/80">
+                    {t("search.noResults", { query: trimmed })}
                   </p>
+                  <p className="mt-1.5 text-[13.5px] text-white/45">
+                    {t("search.noResultsHint")}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSourcePickerItem({
+                        id: `direct-${trimmed}`,
+                        title: trimmed,
+                        artist: "",
+                        album: "",
+                        coverUrl: "",
+                        query: trimmed,
+                        previewUrl: "",
+                      })
+                    }
+                    className="press mt-5 inline-flex items-center gap-2 rounded-full bg-[var(--tint)] px-4 py-2 text-[13px] font-semibold text-white hover:brightness-110"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <circle cx="11" cy="11" r="7" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                    <span>{t("search.searchSourcesBtn")}</span>
+                  </button>
                 </div>
               ) : (
-                <ul role="list">
-                  {onlineResults.map((item) => {
-                    const localSong = findLocalForOnline(item);
-                    const inLib = Boolean(localSong || item.inLibrary);
-                    const dlState = queuedIds[item.id];
-                    const isItemPreviewing = !localSong && previewSnap.id === item.id;
-                    const isItemLoading = isItemPreviewing && previewSnap.status === "loading";
-                    return (
-                      <SearchRow
-                        key={`online-${item.id}`}
-                        starred={localSong ? favoriteIds.has(localSong.id) : false}
-                        coverUrl={localSong?.coverUrl || item.coverUrl}
-                        title={item.title}
-                        subtitle={`Song · ${item.artist}`}
-                        active={localSong ? currentId === localSong.id : false}
-                        playing={localSong ? currentId === localSong.id && playing : false}
-                        canPreview={!localSong && Boolean(item.previewUrl)}
-                        previewing={isItemPreviewing}
-                        previewLoading={isItemLoading}
-                        previewProgress={isItemPreviewing ? previewSnap.progress : 0}
-                        previewText={isItemLoading ? t("dl.previewLoading") : t("search.previewing")}
-                        onSwipePlayNext={localSong ? () => onPlayNext(localSong) : undefined}
-                        swipeLabel={t("track.playNext")}
-                        onClick={() => {
-                          if (localSong) {
-                            handleSelectSong(localSong);
-                          } else {
-                            pushRecent({
-                              kind: "online",
-                              id: item.id,
-                              title: item.title,
-                              artist: item.artist,
-                              album: item.album,
-                              coverUrl: item.coverUrl,
-                              query: item.query,
-                              previewUrl: item.previewUrl,
-                              ts: Date.now(),
-                            });
-                            togglePreview(item);
+                <>
+                  <ul role="list">
+                    {onlineResults.map((item) => {
+                      const localSong = findLocalForOnline(item);
+                      const inLib = Boolean(localSong || item.inLibrary);
+                      const dlState = queuedIds[item.id];
+                      const matchedTask = taskByQuery.get(normalizeMatch(item.query));
+                      const isItemPreviewing = !localSong && previewSnap.id === item.id;
+                      const isItemLoading = isItemPreviewing && previewSnap.status === "loading";
+                      return (
+                        <SearchRow
+                          key={`online-${item.id}`}
+                          starred={localSong ? favoriteIds.has(localSong.id) : false}
+                          coverUrl={localSong?.coverUrl || item.coverUrl}
+                          title={item.title}
+                          subtitle={`Song · ${item.artist}`}
+                          active={localSong ? currentId === localSong.id : false}
+                          playing={localSong ? currentId === localSong.id && playing : false}
+                          canPreview={!localSong && Boolean(item.previewUrl)}
+                          previewing={isItemPreviewing}
+                          previewLoading={isItemLoading}
+                          previewProgress={isItemPreviewing ? previewSnap.progress : 0}
+                          previewText={isItemLoading ? t("dl.previewLoading") : t("search.previewing")}
+                          onSwipePlayNext={localSong ? () => onPlayNext(localSong) : undefined}
+                          swipeLabel={t("track.playNext")}
+                          onClick={() => {
+                            if (localSong) {
+                              handleSelectSong(localSong);
+                            } else {
+                              pushRecent({
+                                kind: "online",
+                                id: item.id,
+                                title: item.title,
+                                artist: item.artist,
+                                album: item.album,
+                                coverUrl: item.coverUrl,
+                                query: item.query,
+                                previewUrl: item.previewUrl,
+                                ts: Date.now(),
+                              });
+                              togglePreview(item);
+                            }
+                          }}
+                          right={
+                            localSong ? (
+                              <MoreButton
+                                label={`More actions for ${localSong.title}`}
+                                onClick={() => {
+                                  setShowPlaylistPicker(false);
+                                  setMenuSong(localSong);
+                                }}
+                              />
+                            ) : inLib ? (
+                              <span
+                                title={t("search.inLibrary")}
+                                className="grid size-8 place-items-center text-[var(--success)]"
+                              >
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                              </span>
+                            ) : (
+                              <OnlineActionButton
+                                state={dlState}
+                                task={matchedTask}
+                                hasPreview={Boolean(item.previewUrl)}
+                                isPreviewing={isItemPreviewing}
+                                isLoadingPreview={isItemLoading}
+                                previewLabel={t("dl.previewBtn")}
+                                stopLabel={t("dl.stopPreviewBtn")}
+                                onPreview={() => {
+                                  pushRecent({
+                                    kind: "online",
+                                    id: item.id,
+                                    title: item.title,
+                                    artist: item.artist,
+                                    album: item.album,
+                                    coverUrl: item.coverUrl,
+                                    query: item.query,
+                                    previewUrl: item.previewUrl,
+                                    ts: Date.now(),
+                                  });
+                                  togglePreview(item);
+                                }}
+                                onChooseSource={() => setSourcePickerItem(item)}
+                                chooseSourceLabel={t("dl.chooseSource")}
+                                addLabel={t("dl.downloadBtn")}
+                                onAdd={() => void enqueueOnline(item)}
+                              />
+                            )
                           }
-                        }}
-                        right={
-                          localSong ? (
-                            <MoreButton
-                              label={`More actions for ${localSong.title}`}
-                              onClick={() => {
-                                setShowPlaylistPicker(false);
-                                setMenuSong(localSong);
-                              }}
-                            />
-                          ) : inLib ? (
-                            <span
-                              title="In Library"
-                              className="grid size-8 place-items-center text-[var(--success)]"
-                            >
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                            </span>
-                          ) : (
-                            <OnlineActionButton
-                              state={dlState}
-                              hasPreview={Boolean(item.previewUrl)}
-                              isPreviewing={isItemPreviewing}
-                              isLoadingPreview={isItemLoading}
-                              previewLabel={t("dl.previewBtn")}
-                              stopLabel={t("dl.stopPreviewBtn")}
-                              onPreview={() => {
-                                pushRecent({
-                                  kind: "online",
-                                  id: item.id,
-                                  title: item.title,
-                                  artist: item.artist,
-                                  album: item.album,
-                                  coverUrl: item.coverUrl,
-                                  query: item.query,
-                                  previewUrl: item.previewUrl,
-                                  ts: Date.now(),
-                                });
-                                togglePreview(item);
-                              }}
-                              onChooseSource={() => setSourcePickerItem(item)}
-                              chooseSourceLabel={t("dl.chooseSource")}
-                              onAdd={() => void enqueueOnline(item)}
-                            />
-                          )
+                        />
+                      );
+                    })}
+                  </ul>
+                  {onlineResults.length > 0 && trimmed.length >= 2 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] px-4 py-4 text-[12.5px] text-white/50 md:px-6">
+                      <span>{t("search.moreSourcesHint")}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSourcePickerItem({
+                            id: `direct-${trimmed}`,
+                            title: trimmed,
+                            artist: "",
+                            album: "",
+                            coverUrl: "",
+                            query: trimmed,
+                            previewUrl: "",
+                          })
                         }
-                      />
-                    );
-                  })}
-                </ul>
+                        className="press inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1.5 text-[12px] font-medium text-white/85 hover:bg-white/[0.14]"
+                      >
+                        {t("search.searchSourcesBtn")}
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -1249,27 +1349,40 @@ function MoreButton({ label, onClick }: { label: string; onClick: () => void }) 
 
 function OnlineActionButton({
   state,
+  task,
   hasPreview = false,
   isPreviewing = false,
   isLoadingPreview = false,
   previewLabel = "Preview",
   stopLabel = "Stop",
   chooseSourceLabel = "Sources",
+  addLabel = "Add to Songs",
   onPreview,
   onChooseSource,
   onAdd,
 }: {
   state?: "queuing" | "queued";
+  task?: DownloadTask;
   hasPreview?: boolean;
   isPreviewing?: boolean;
   isLoadingPreview?: boolean;
   previewLabel?: string;
   stopLabel?: string;
   chooseSourceLabel?: string;
+  addLabel?: string;
   onPreview?: () => void;
   onChooseSource?: () => void;
   onAdd: () => void;
 }) {
+  const isTaskActive =
+    task &&
+    (task.status === "queued" ||
+      task.status === "running" ||
+      task.status === "downloading" ||
+      task.status === "tagging");
+  const isNeedsSelection = task?.status === "needs_selection";
+  const isDone = task?.status === "done" || (!task && state === "queued");
+
   return (
     <div className="flex items-center gap-1.5">
       {hasPreview && onPreview && (
@@ -1295,7 +1408,7 @@ function OnlineActionButton({
         </button>
       )}
 
-      {state !== "queued" && onChooseSource && (
+      {!isDone && !isTaskActive && onChooseSource && (
         <button
           type="button"
           disabled={state === "queuing"}
@@ -1305,20 +1418,32 @@ function OnlineActionButton({
           }}
           aria-label={chooseSourceLabel}
           title={chooseSourceLabel}
-          className="press inline-flex h-8 items-center rounded-full border border-white/15 bg-white/[0.06] px-2 text-[11px] font-medium text-white/80 hover:bg-white/[0.14] hover:text-white disabled:opacity-50 sm:px-2.5 sm:text-[11.5px]"
+          className={`press inline-flex h-8 items-center rounded-full border px-2 text-[11px] font-medium disabled:opacity-50 sm:px-2.5 sm:text-[11.5px] ${
+            isNeedsSelection
+              ? "border-amber-400/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
+              : "border-white/15 bg-white/[0.06] text-white/80 hover:bg-white/[0.14] hover:text-white"
+          }`}
         >
           {chooseSourceLabel}
         </button>
       )}
 
-      {state === "queued" ? (
+      {isDone ? (
         <span
-          aria-label="Queued for download"
+          aria-label={addLabel}
           className="grid size-8 place-items-center text-[var(--success)]"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="20 6 9 17 4 12" />
           </svg>
+        </span>
+      ) : isTaskActive ? (
+        <span
+          aria-label={task.status}
+          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--tint)]/15 px-2.5 text-[11.5px] font-semibold tabular text-[var(--tint-text)]"
+        >
+          <span className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          <span>{task.progress > 0 ? `${Math.round(task.progress)}%` : "…"}</span>
         </span>
       ) : (
         <button
@@ -1328,16 +1453,18 @@ function OnlineActionButton({
             e.stopPropagation();
             onAdd();
           }}
-          aria-label="Download to library"
-          title="Download to library"
-          className="press grid size-8 place-items-center rounded-full bg-white/[0.11] text-[var(--tint-text)] transition-colors hover:bg-white/[0.18] disabled:opacity-50"
+          aria-label={addLabel}
+          title={addLabel}
+          className="press grid size-8 place-items-center rounded-full bg-[var(--tint)] text-white shadow-sm transition-all hover:brightness-110 disabled:opacity-50"
         >
           {state === "queuing" ? (
             <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
           ) : (
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M9 18V5l10-2v7" />
+              <circle cx="6" cy="18" r="3" />
+              <path d="M19 14v6" />
+              <path d="M16 17h6" />
             </svg>
           )}
         </button>

@@ -149,7 +149,7 @@ function HomeView({
 }: HomeViewProps) {
   const { t } = useLanguage();
   const { isStandalone, installed, triggerInstall } = usePwaInstall();
-  const { cachedIds } = useOffline();
+  const { cachedIds, autoCacheEnabled } = useOffline();
   const showInstallBtn = !isStandalone && !installed;
 
   const greeting = useMemo(() => {
@@ -239,30 +239,34 @@ function HomeView({
         ),
         onOpen: () => onSelectPlaylist(FAV_PLAYLIST),
       },
-      {
-        id: "offline",
-        title: t("offline.navLabel"),
-        subtitle: t("home.songsCount", { count: cachedIds.size }),
-        accent: "rgba(20, 184, 166, 0.16)",
-        icon: (
-          <div
-            className="grid size-full place-items-center text-white"
-            style={{
-              background:
-                "radial-gradient(circle at 28% 22%, #2dd4bf 0%, #0d9488 56%, #0f5f5c 100%)",
-              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.26)",
-            }}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]">
-              <circle cx="12" cy="12" r="9" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.9" />
-              <path d="M12 7.5v7" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
-              <path d="M9 11.8 12 14.8l3-3" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M8.8 17h6.4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-            </svg>
-          </div>
-        ),
-        onOpen: () => onNavigate("offline"),
-      },
+      ...(autoCacheEnabled || cachedIds.size > 0
+        ? [
+            {
+              id: "offline",
+              title: t("offline.navLabel"),
+              subtitle: t("home.songsCount", { count: cachedIds.size }),
+              accent: "rgba(20, 184, 166, 0.16)",
+              icon: (
+                <div
+                  className="grid size-full place-items-center text-white"
+                  style={{
+                    background:
+                      "radial-gradient(circle at 28% 22%, #2dd4bf 0%, #0d9488 56%, #0f5f5c 100%)",
+                    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.26)",
+                  }}
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]">
+                    <circle cx="12" cy="12" r="9" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.9" />
+                    <path d="M12 7.5v7" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+                    <path d="M9 11.8 12 14.8l3-3" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M8.8 17h6.4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                  </svg>
+                </div>
+              ),
+              onOpen: () => onNavigate("offline"),
+            },
+          ]
+        : []),
       {
         id: "songs",
         title: t("nav.songs"),
@@ -324,7 +328,7 @@ function HomeView({
     }
 
     return tiles;
-  }, [t, favoriteIds.size, cachedIds.size, songs.length, customPlaylists, onSelectPlaylist, onNavigate]);
+  }, [t, favoriteIds.size, cachedIds.size, autoCacheEnabled, songs.length, customPlaylists, onSelectPlaylist, onNavigate]);
 
   return (
     <section className="view-enter flex min-w-0 flex-1 flex-col overflow-hidden" aria-label="Home">

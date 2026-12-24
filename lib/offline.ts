@@ -161,11 +161,13 @@ function toPathname(urlOrPath: string): string {
   }
 }
 
-class OfflineManager {
+export class OfflineManager {
   private initialized = false;
+  private hydratePromise: Promise<void> | null = null;
   private entries = new Map<string, OfflineTrackEntry>();
   private inFlight = new Map<string, Promise<boolean>>();
   private downloading = new Set<string>();
+  private cancelledIds = new Set<string>();
   private listeners = new Set<Listener>();
   private persistRequested = false;
 
@@ -209,7 +211,7 @@ class OfflineManager {
     window.addEventListener("online", () => this.emit({ isOnline: true }));
     window.addEventListener("offline", () => this.emit({ isOnline: false }));
 
-    void this.hydrateFromDisk();
+    this.hydratePromise = this.hydrateFromDisk();
   }
 
   private async hydrateFromDisk(): Promise<void> {
@@ -315,6 +317,9 @@ class OfflineManager {
       // ignore
     }
     this.emit({ autoCacheEnabled: enabled });
+    if (!enabled) {
+      void this.clearAllOffline();
+    }
   }
 
   private async requestPersistentStorage(): Promise<void> {
@@ -335,6 +340,7 @@ class OfflineManager {
   public async cacheSong(song: Song, pin: boolean): Promise<boolean> {
     if (typeof window === "undefined" || typeof caches === "undefined") return false;
     this.init();
+    this.cancelledIds.delete(song.id);
 
     const existing = this.entries.get(song.id);
     if (existing) {
@@ -452,6 +458,12 @@ class OfflineManager {
           cachedAt: now,
           lastPlayedAt: now,
         };
+
+        if (this.cancelledIds.has(song.id)) {
+          await this.deleteEntryAssets(song.id, entry, audioCache, metaCache);
+          return false;
+        }
+
         this.entries.set(song.id, entry);
         await idbPutTrack(entry);
 
@@ -487,6 +499,29 @@ class OfflineManager {
     await this.cacheSong(song, false);
   }
 
+  private async deleteEntryAssets(
+    songId: string,
+    entry: Pick<OfflineTrackEntry, "srcPath" | "coverPath">,
+    audioCache: Cache | null,
+    metaCache: Cache | null,
+  ): Promise<void> {
+    await idbDeleteTrack(songId).catch(() => {});
+    if (typeof window === "undefined") return;
+    const origin = window.location.origin;
+
+    if (audioCache && entry.srcPath) {
+      await audioCache.delete(`${origin}${entry.srcPath}`).catch(() => {});
+    }
+    if (metaCache) {
+      await metaCache.delete(`${origin}/api/lyrics?id=${encodeURIComponent(songId)}`).catch(() => {});
+      if (entry.coverPath && entry.coverPath.startsWith("/api/media/")) {
+        for (const suffix of ["?w=160", "?w=320", "?w=512&fmt=jpg"]) {
+          await metaCache.delete(`${origin}${entry.coverPath}${suffix}`).catch(() => {});
+        }
+      }
+    }
+  }
+
   private async evictExcessAutoCache(): Promise<void> {
     const unpinned = Array.from(this.entries.values())
       .filter((e) => !e.pinned)
@@ -495,35 +530,58 @@ class OfflineManager {
     if (unpinned.length <= AUTO_CACHE_LIMIT) return;
 
     const toEvict = unpinned.slice(0, unpinned.length - AUTO_CACHE_LIMIT);
-    const audioCache = typeof caches !== "undefined" ? await caches.open(AUDIO_CACHE_NAME) : null;
+    const hasCaches = typeof caches !== "undefined";
+    const audioCache = hasCaches ? await caches.open(AUDIO_CACHE_NAME) : null;
+    const metaCache = hasCaches ? await caches.open(META_CACHE_NAME) : null;
     for (const item of toEvict) {
       this.entries.delete(item.id);
-      await idbDeleteTrack(item.id).catch(() => {});
-      if (audioCache && item.srcPath) {
-        await audioCache.delete(`${window.location.origin}${item.srcPath}`).catch(() => {});
-      }
+      await this.deleteEntryAssets(item.id, item, audioCache, metaCache);
     }
   }
 
   public async removeSong(songId: string): Promise<void> {
+    this.cancelledIds.add(songId);
+    if (this.hydratePromise) {
+      await this.hydratePromise.catch(() => {});
+    }
     const entry = this.entries.get(songId);
     if (!entry) return;
     this.entries.delete(songId);
-    await idbDeleteTrack(songId).catch(() => {});
 
-    if (typeof caches !== "undefined") {
-      try {
-        const audioCache = await caches.open(AUDIO_CACHE_NAME);
-        if (entry.srcPath) {
-          await audioCache.delete(`${window.location.origin}${entry.srcPath}`);
-        }
-        const metaCache = await caches.open(META_CACHE_NAME);
-        await metaCache.delete(`${window.location.origin}/api/lyrics?id=${encodeURIComponent(songId)}`);
-      } catch {
-        // ignore
-      }
+    const hasCaches = typeof caches !== "undefined";
+    const audioCache = hasCaches ? await caches.open(AUDIO_CACHE_NAME).catch(() => null) : null;
+    const metaCache = hasCaches ? await caches.open(META_CACHE_NAME).catch(() => null) : null;
+    await this.deleteEntryAssets(songId, entry, audioCache, metaCache);
+    await this.recomputeAndEmit();
+  }
+
+  /**
+   * Reconcile local offline cache with the authoritative server catalog so
+   * tracks deleted from the library never linger in the offline cache view.
+   */
+  public async pruneMissingSongs(validIds: Set<string>): Promise<number> {
+    if (!this.initialized) return 0;
+    if (this.hydratePromise) {
+      await this.hydratePromise.catch(() => {});
+    }
+
+    const stale: [string, OfflineTrackEntry][] = [];
+    for (const pair of this.entries.entries()) {
+      if (!validIds.has(pair[0])) stale.push(pair);
+    }
+    if (stale.length === 0) return 0;
+
+    const hasCaches = typeof caches !== "undefined";
+    const audioCache = hasCaches ? await caches.open(AUDIO_CACHE_NAME).catch(() => null) : null;
+    const metaCache = hasCaches ? await caches.open(META_CACHE_NAME).catch(() => null) : null;
+
+    for (const [id, entry] of stale) {
+      this.cancelledIds.add(id);
+      this.entries.delete(id);
+      await this.deleteEntryAssets(id, entry, audioCache, metaCache);
     }
     await this.recomputeAndEmit();
+    return stale.length;
   }
 
   public async togglePinSong(song: Song): Promise<"pinned" | "removed" | "failed"> {

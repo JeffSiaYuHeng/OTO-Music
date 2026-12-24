@@ -90,7 +90,9 @@ export async function updateTrack(
 export async function deleteTrack(filename: string, scope: UserScope = DEFAULT_SCOPE): Promise<void> {
   const target = safeJoin(scope.songsDir, filename);
   const base = path.basename(filename, path.extname(filename));
-  await fs.unlink(target);
+  await fs.unlink(target).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== 'ENOENT') throw err;
+  });
   const cover = await findCoverFor(scope.songsDir, base);
   if (cover) await fs.unlink(cover).catch(() => {});
   await regenerateCatalog(scope);

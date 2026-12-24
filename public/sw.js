@@ -15,7 +15,7 @@
  *   3. META_CACHE (`oto-offline-meta-v1`):
  *      - Cover art thumbnails (`/api/media/*?w=160|320|512`) and synced lyrics (`/api/lyrics?id=*`).
  */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL_CACHE = `oto-shell-${VERSION}`;
 const AUDIO_CACHE = 'oto-offline-audio-v1';
 const META_CACHE = 'oto-offline-meta-v1';
@@ -69,6 +69,10 @@ self.addEventListener('message', (event) => {
         ),
       ),
     );
+  }
+
+  if (data.type === 'CLEAR_SHELL') {
+    event.waitUntil(caches.delete(SHELL_CACHE));
   }
 
   if (data.type === 'CLEAR_OFFLINE_ALL') {

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { checkAuth } from "@/src/core/auth";
 import { getUserScope } from "@/src/core/users";
-import { scanLibrary } from "@/src/library/catalog";
+import { readCatalog } from "@/src/library/catalog";
+import { findDuplicates } from "@/src/library/duplicates";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -32,40 +33,46 @@ export async function GET(req: Request) {
   const country = hasCjk ? "TW" : "US";
 
   try {
-    const [res, library] = await Promise.all([
+    const [res, catalog] = await Promise.all([
       fetch(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=14&country=${country}`,
+        `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=20&country=${country}`,
         { signal: AbortSignal.timeout(5500) },
       ),
-      scanLibrary(scope).catch(() => []),
+      readCatalog(scope).catch(() => ({ generatedAt: 0, songs: [] })),
     ]);
 
     if (!res.ok) return NextResponse.json({ results: [] });
     const data = (await res.json()) as { results?: ItunesItem[] };
 
-    const libKeys = new Set(
-      library.map((s) => `${(s.artist || "").toLowerCase().trim()}::${(s.title || "").toLowerCase().trim()}`),
-    );
+    const validItems = (data.results || []).filter((item) => item.trackName && item.artistName);
+    const queries = validItems.map((item) => `${item.artistName} - ${item.trackName}`);
+    const libraryForDupe = catalog.songs.map((s) => ({
+      ...s,
+      filename: `${s.id}.mp3`,
+      sizeBytes: 0,
+      hasCover: Boolean(s.coverUrl),
+    }));
+    const dupes = queries.length > 0 && libraryForDupe.length > 0
+      ? findDuplicates(queries, libraryForDupe)
+      : {};
 
-    const results = (data.results || [])
-      .filter((item) => item.trackName && item.artistName)
-      .map((item) => {
-        const title = item.trackName || "";
-        const artist = item.artistName || "";
-        const key = `${artist.toLowerCase().trim()}::${title.toLowerCase().trim()}`;
-        return {
-          id: String(item.trackId || `${artist}-${title}`),
-          title,
-          artist,
-          album: item.collectionName || "Single",
-          year: item.releaseDate ? Number(item.releaseDate.slice(0, 4)) : undefined,
-          duration: item.trackTimeMillis ? Math.round(item.trackTimeMillis / 1000) : 0,
-          coverUrl: item.artworkUrl100 ? item.artworkUrl100.replace("100x100bb", "600x600bb") : "",
-          previewUrl: item.previewUrl || "",
-          query: `${artist} - ${title}`,
-          inLibrary: libKeys.has(key),
-        };
-      });
+    const results = validItems.map((item) => {
+      const title = item.trackName || "";
+      const artist = item.artistName || "";
+      const query = `${artist} - ${title}`;
+      return {
+        id: String(item.trackId || `${artist}-${title}`),
+        title,
+        artist,
+        album: item.collectionName || "Single",
+        year: item.releaseDate ? Number(item.releaseDate.slice(0, 4)) : undefined,
+        duration: item.trackTimeMillis ? Math.round(item.trackTimeMillis / 1000) : 0,
+        coverUrl: item.artworkUrl100 ? item.artworkUrl100.replace("100x100bb", "600x600bb") : "",
+        previewUrl: item.previewUrl || "",
+        query,
+        inLibrary: Boolean(dupes[query]),
+      };
+    });
 
     return NextResponse.json({ results });
   } catch {
