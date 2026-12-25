@@ -539,27 +539,57 @@ export default function PlayBar({
     }
   };
 
+  const hasBufferedAhead = (el: HTMLAudioElement): boolean => {
+    try {
+      const t = el.currentTime;
+      for (let i = 0; i < el.buffered.length; i += 1) {
+        if (el.buffered.start(i) <= t + 0.5 && el.buffered.end(i) > t + 1.5) {
+          return true;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return false;
+  };
+
   const recoverStalledAudio = (el: HTMLAudioElement) => {
     const cur = stateRef.current.song;
     if (!cur || !isActiveRef.current || el !== audioRef.current) return;
-    if (stallRecoverCountRef.current >= 3) return;
+    if (stallRecoverCountRef.current >= 3) {
+      setPlaying(false);
+      setPlaybackState("paused");
+      return;
+    }
     stallRecoverCountRef.current += 1;
     const resumeAt = el.currentTime > 0.5 ? el.currentTime : progressRef.current;
     if (resumeAt > 0.5) pendingSeekRef.current = resumeAt;
     const sep = cur.src.includes("?") ? "&" : "?";
     el.src = `${cur.src}${sep}_recover=${stallRecoverCountRef.current}`;
     el.load();
-    void el.play().then(() => setPlaying(true)).catch(() => {});
+    void el
+      .play()
+      .then(() => {
+        setPlaying(true);
+        setPlaybackState("playing");
+      })
+      .catch(() => {
+        setPlaying(false);
+        setPlaybackState("paused");
+      });
   };
 
   const scheduleStallRecovery = (el: HTMLAudioElement, delayMs: number) => {
     if (stallTimerRef.current || el !== audioRef.current || !isActiveRef.current || el.paused) return;
     if (stallRecoverCountRef.current >= 3) return;
+    if (hasBufferedAhead(el)) return;
+    const timeAtSchedule = el.currentTime;
     stallTimerRef.current = setTimeout(() => {
       stallTimerRef.current = null;
       const activeEl = audioRef.current;
       if (!activeEl || activeEl !== el || activeEl.paused || activeEl.ended) return;
-      if (activeEl.readyState >= 3) return;
+      if (activeEl.readyState >= 3 || hasBufferedAhead(activeEl)) return;
+      if (Math.abs(activeEl.currentTime - timeAtSchedule) > 0.5) return;
       recoverStalledAudio(activeEl);
     }, delayMs);
   };
@@ -1236,12 +1266,12 @@ export default function PlayBar({
           onWaiting={(e) => {
             const el = e.currentTarget;
             if (el !== audioRef.current || el.paused) return;
-            scheduleStallRecovery(el, 5000);
+            scheduleStallRecovery(el, 8000);
           }}
           onStalled={(e) => {
             const el = e.currentTarget;
             if (el !== audioRef.current || el.paused) return;
-            scheduleStallRecovery(el, 3500);
+            scheduleStallRecovery(el, 8000);
           }}
           onPause={(e) => {
             const el = e.currentTarget;

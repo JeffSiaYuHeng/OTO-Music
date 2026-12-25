@@ -8,7 +8,7 @@ export interface Device {
   online: boolean;
 }
 
-const STALE_MS = 90_000;
+const STALE_MS = 5 * 60_000;
 
 interface DeviceRoom {
   devices: Map<string, Device>;

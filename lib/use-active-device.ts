@@ -91,9 +91,17 @@ export function useActiveDevice() {
     void register();
 
     const timer = setInterval(() => void register(), 30_000);
+    const onWake = () => {
+      if (document.visibilityState === 'visible') void register();
+    };
+    const onOnline = () => void register();
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('online', onOnline);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('online', onOnline);
       // Tell the server this device is going away, so control can move on.
       void fetch(
         '/api/player/devices',
