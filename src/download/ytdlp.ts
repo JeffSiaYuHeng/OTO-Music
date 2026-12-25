@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { CACHE_DIR, DOWNLOAD_TIMEOUT_MS } from '../core/config';
 import { requireBinary } from '../core/binaries';
@@ -209,6 +210,8 @@ async function attemptDownload(
   const args = [
     '--ffmpeg-location',
     path.dirname(ffmpeg),
+    '--postprocessor-args',
+    'ffmpeg:-threads 1',
     '-x',
     '--audio-format',
     'mp3',
@@ -262,14 +265,20 @@ async function attemptDownload(
     }
   }
 
-  if (!info) throw new Error('yt-dlp produced no metadata JSON');
+  if (!info) {
+    await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+    throw new Error('yt-dlp produced no metadata JSON');
+  }
   const parsed = info;
 
   const videoId = String(parsed.id ?? '');
   const filePath = path.join(staging, `${videoId}.mp3`);
 
   const stat = await fs.stat(filePath).catch(() => null);
-  if (!stat) throw new Error('yt-dlp did not produce an mp3 file');
+  if (!stat) {
+    await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+    throw new Error('yt-dlp did not produce an mp3 file');
+  }
 
   const jpgPath = path.join(staging, `${videoId}.jpg`);
   const hasJpg = await fs.stat(jpgPath).catch(() => null);
@@ -319,6 +328,10 @@ function runProcess(
       env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    // Lower CPU priority so background downloads/ffmpeg never starve audio streaming.
+    if (child.pid) {
+      try { os.setPriority(child.pid, 10); } catch { /* ignore */ }
+    }
 
     let out = '';
     let err = '';

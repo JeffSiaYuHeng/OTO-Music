@@ -137,11 +137,13 @@ export async function GET(
         }
       }
       const stream = fs.createReadStream(full, { start, end, highWaterMark: 64 * 1024 });
+      req.signal.addEventListener('abort', () => stream.destroy(), { once: true });
       return new NextResponse(Readable.toWeb(stream) as ReadableStream, { status: 206, headers });
     }
   }
 
   headers.set('content-length', String(stat.size));
   const stream = fs.createReadStream(full, { highWaterMark: 64 * 1024 });
+  req.signal.addEventListener('abort', () => stream.destroy(), { once: true });
   return new NextResponse(Readable.toWeb(stream) as ReadableStream, { status: 200, headers });
 }

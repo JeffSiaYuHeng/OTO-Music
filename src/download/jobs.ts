@@ -3,7 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { newTaskId } from '../core/ids';
 import { emitUserTasks } from '../core/events';
-import { DOWNLOAD_QUEUE_FILE, MAX_CONCURRENT_DOWNLOADS } from '../core/config';
+import { CACHE_DIR, DOWNLOAD_QUEUE_FILE, MAX_CONCURRENT_DOWNLOADS } from '../core/config';
 import { DEFAULT_ADMIN_ID, getUserScope } from '../core/users';
 import type { DownloadTask, TaskStatus } from '../core/types';
 import { NeedsSelectionError, runDownloadPipeline } from './pipeline';
@@ -141,7 +141,31 @@ function schedulePersist(): void {
  * Restore any queued or in-progress downloads saved before a server restart
  * and automatically resume pumping the queue.
  */
+let stagingGcStarted = false;
+
+async function sweepStaleStaging(maxAgeMs = 2 * 60 * 60 * 1000): Promise<void> {
+  const stagingRoot = path.join(CACHE_DIR, 'staging');
+  const entries = await fsp.readdir(stagingRoot).catch(() => [] as string[]);
+  const cutoff = Date.now() - maxAgeMs;
+  for (const name of entries) {
+    const full = path.join(stagingRoot, name);
+    const st = await fsp.stat(full).catch(() => null);
+    if (st && st.mtimeMs < cutoff) {
+      await fsp.rm(full, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+}
+
+function startStagingGc(): void {
+  if (stagingGcStarted) return;
+  stagingGcStarted = true;
+  void sweepStaleStaging();
+  const timer = setInterval(() => { void sweepStaleStaging(); }, 6 * 60 * 60 * 1000);
+  timer.unref();
+}
+
 export function restorePersistedQueue(): number {
+  startStagingGc();
   if (restored) return 0;
   restored = true;
   if (process.env.OTO_DISABLE_QUEUE_PERSIST === '1') return 0;
