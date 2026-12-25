@@ -758,10 +758,26 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const [searchScope, setSearchScope] = useState<SearchScope>("library");
   const [guideOpen, setGuideOpen] = useState(false);
 
+  const closeGuide = useCallback(() => {
+    setGuideOpen(false);
+    try {
+      window.localStorage.setItem("oto.guideSeen.v1", "1");
+    } catch {}
+  }, []);
+
   useEffect(() => {
     const onOpenGuide = () => setGuideOpen(true);
     window.addEventListener("oto:open-guide", onOpenGuide);
-    return () => window.removeEventListener("oto:open-guide", onOpenGuide);
+    let timer: number | undefined;
+    try {
+      if (window.localStorage.getItem("oto.guideSeen.v1") !== "1") {
+        timer = window.setTimeout(() => setGuideOpen(true), 600);
+      }
+    } catch {}
+    return () => {
+      window.removeEventListener("oto:open-guide", onOpenGuide);
+      if (timer) window.clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -1270,7 +1286,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       <PwaInstallSheet />
       <UserGuideModal
         open={guideOpen}
-        onClose={() => setGuideOpen(false)}
+        onClose={closeGuide}
         onNavigate={(nextView) => {
           setPlaylist(null);
           setOpenGroup(null);
