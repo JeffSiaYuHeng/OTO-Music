@@ -1277,18 +1277,12 @@ export default function PlayBar({
             retryCountRef.current = 0;
             stallRecoverCountRef.current = 0;
           }}
-          onWaiting={(e) => {
-            const el = e.currentTarget;
-            if (el !== audioRef.current || el.paused) return;
-            scheduleStallRecovery(el, 10000);
+          onWaiting={() => {
+            // Let the browser finish buffering naturally without calling el.load()
+            // (reloading resets currentTime to 0 and causes mid-song restarts).
           }}
-          onStalled={(e) => {
-            const el = e.currentTarget;
-            if (el !== audioRef.current || el.paused) return;
-            // `stalled` fires whenever the browser pauses network prefetch; only recover if buffer is genuinely empty
-            if (el.readyState < 3 && !hasBufferedAhead(el)) {
-              scheduleStallRecovery(el, 10000);
-            }
+          onStalled={() => {
+            // `stalled` fires routinely when the browser pauses network prefetch; do not reload.
           }}
           onPause={(e) => {
             const el = e.currentTarget;
@@ -1302,7 +1296,14 @@ export default function PlayBar({
             const el = e.currentTarget;
             if (el !== audioRef.current) return;
             clearStallTimer();
-            if (scrubbingRef.current || el.seeking || performance.now() < seekLockUntilRef.current) return;
+            if (
+              pendingSeekRef.current !== null ||
+              scrubbingRef.current ||
+              el.seeking ||
+              performance.now() < seekLockUntilRef.current
+            ) {
+              return;
+            }
             const curTime = el.currentTime;
             setProgress(curTime);
 

@@ -108,10 +108,10 @@ export async function GET(
           headers: { 'content-range': `bytes */${stat.size}` },
         });
       }
-      // Cap open-ended Range chunks at 4 MiB and return a fixed-length Uint8Array
-      // so Next.js emits an exact Content-Length instead of Transfer-Encoding: chunked
-      // (Safari AVPlayer / Chrome <audio> require Content-Length on 206 Partial Content to seek reliably).
-      const MAX_RANGE_CHUNK = 4 * 1024 * 1024;
+      // Cap open-ended Range chunks at 16 MiB and emit an exact Content-Length
+      // so normal-length tracks stream in a single request without mid-song chunk stalls
+      // while Safari AVPlayer / Chrome <audio> still receive Content-Length on 206 responses.
+      const MAX_RANGE_CHUNK = 16 * 1024 * 1024;
       if (!match[2] && end - start + 1 > MAX_RANGE_CHUNK) {
         end = start + MAX_RANGE_CHUNK - 1;
       }
