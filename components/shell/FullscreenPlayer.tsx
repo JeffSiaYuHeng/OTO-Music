@@ -1479,7 +1479,7 @@ export default function FullscreenPlayer({
           onClick={requestClose}
           aria-label="Close fullscreen"
           title="Close (Esc)"
-          className="hit-44 press grid size-8 place-items-center text-white/70 transition-all duration-200 ease-out hover:scale-110 hover:text-white active:scale-95"
+          className="hit-44 press grid size-8 place-items-center text-white/70 transition-colors duration-300 ease-out hover:text-white active:scale-95"
         >
           <X weight="light" size={22} aria-hidden />
         </button>
@@ -1830,7 +1830,7 @@ export default function FullscreenPlayer({
             aria-label={volumeOpen ? "Collapse volume bar" : "Open volume bar"}
             aria-expanded={volumeOpen}
             title={`Volume ${Math.round(volume * 100)}%`}
-            className={`press grid size-8 shrink-0 place-items-center rounded-full transition-all duration-200 ease-out hover:scale-105 hover:bg-white/20 hover:text-white active:scale-95 ${
+            className={`press grid size-8 shrink-0 place-items-center rounded-full transition-colors duration-300 ease-out hover:bg-white/20 hover:text-white active:scale-95 ${
               volumeOpen ? "bg-white/15 text-white" : "text-white/85"
             }`}
           >

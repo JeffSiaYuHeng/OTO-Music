@@ -175,7 +175,7 @@ export default function DevicePicker({
             ? `press grid size-10 place-items-center rounded-full transition-colors ${
                 open || !isThisDevice ? 'bg-white/20 text-[var(--tint-text)]' : 'text-white/75 hover:bg-white/10 hover:text-white'
               }`
-            : "group/dev press flex items-center rounded-full px-2.5 py-1.5 text-[11px] font-medium text-white/75 transition-all duration-200 hover:bg-white/10 hover:text-white"
+            : "group/dev press flex items-center rounded-full px-2.5 py-1.5 text-[11px] font-medium text-white/75 transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white/10 hover:text-white"
         }
       >
         <DeviceIcon
@@ -186,7 +186,7 @@ export default function DevicePicker({
         {!iconOnly && (
           <>
             <span
-              className={`hidden overflow-hidden whitespace-nowrap transition-all duration-200 sm:inline-block ${
+              className={`hidden overflow-hidden whitespace-nowrap transition-[max-width,opacity,margin] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:inline-block ${
                 open
                   ? 'ml-1.5 mr-1 max-w-[110px] opacity-100'
                   : 'ml-0 mr-0 max-w-0 opacity-0 group-hover/dev:ml-1.5 group-hover/dev:mr-1 group-hover/dev:max-w-[110px] group-hover/dev:opacity-100'
@@ -196,7 +196,7 @@ export default function DevicePicker({
             </span>
             <CaretDown
               weight="light"
-              className={`ml-1 size-2.5 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+              className={`ml-1 size-2.5 shrink-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${open ? 'rotate-180' : ''}`}
             />
           </>
         )}

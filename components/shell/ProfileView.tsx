@@ -586,12 +586,12 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
               role="switch"
               aria-checked={autoCacheEnabled}
               onClick={() => setAutoCacheEnabled(!autoCacheEnabled)}
-              className={`press relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+              className={`press relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                 autoCacheEnabled ? "bg-[var(--tint)]" : "bg-white/18"
               }`}
             >
               <span
-                className={`inline-block size-5 transform rounded-full bg-white shadow transition-transform ${
+                className={`inline-block size-5 transform rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                   autoCacheEnabled ? "translate-x-5.5" : "translate-x-0.5"
                 }`}
               />

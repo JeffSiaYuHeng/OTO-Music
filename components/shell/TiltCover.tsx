@@ -24,7 +24,7 @@ export default function TiltCover({
   style,
   baseScale = 1,
   hoverScale = 1,
-  maxTilt = 7,
+  maxTilt = 4.5,
 }: TiltCoverProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [tilt, setTilt] = useState<{ rx: number; ry: number; gx: number; gy: number; active: boolean }>({
@@ -68,16 +68,16 @@ export default function TiltCover({
       className={`relative will-change-transform ${className}`}
       style={{
         ...style,
-        transform: `perspective(900px) rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) scale3d(${scale.toFixed(4)}, ${scale.toFixed(4)}, 1)`,
+        transform: `perspective(1000px) rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) scale3d(${scale.toFixed(4)}, ${scale.toFixed(4)}, 1)`,
         transition: tilt.active
-          ? "transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms ease"
-          : "transform 420ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 420ms ease",
+          ? "transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 300ms ease"
+          : "transform 720ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 720ms ease",
       }}
     >
       {children}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 rounded-[inherit] transition-opacity duration-300"
+        className="pointer-events-none absolute inset-0 rounded-[inherit] transition-opacity duration-500 ease-out"
         style={{
           opacity: tilt.active ? 1 : 0,
           background: `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.05) 38%, transparent 68%)`,

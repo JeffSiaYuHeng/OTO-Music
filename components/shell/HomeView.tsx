@@ -432,7 +432,7 @@ function HomeView({
                   style={{ ["--i" as string]: Math.min(idx, 12), scrollSnapAlign: "start" }}
                   className="press group w-[144px] shrink-0 text-left sm:w-[158px]"
                 >
-                  <TiltCover hoverScale={1} maxTilt={7} className="aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
+                  <TiltCover hoverScale={1} maxTilt={4.5} className="aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
                     {song.coverUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -476,7 +476,7 @@ function HomeView({
                   style={{ ["--i" as string]: Math.min(idx, 12), scrollSnapAlign: "start" }}
                   className="press group w-[144px] shrink-0 text-left sm:w-[158px]"
                 >
-                  <TiltCover hoverScale={1} maxTilt={7} className="aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
+                  <TiltCover hoverScale={1} maxTilt={4.5} className="aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
                     {song.coverUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -523,7 +523,7 @@ function HomeView({
                   onClick={() => onOpenGroup(group)}
                   className="press block w-full text-left"
                 >
-                  <TiltCover hoverScale={1} maxTilt={7} className="aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
+                  <TiltCover hoverScale={1} maxTilt={4.5} className="aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
                     {group.coverUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
