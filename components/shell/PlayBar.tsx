@@ -132,6 +132,7 @@ export default function PlayBar({
         clearInterval(fadeTimerRef.current);
         fadeTimerRef.current = null;
       }
+      clearStallTimer();
     };
   }, []);
 
@@ -528,6 +529,40 @@ export default function PlayBar({
   const loadedSrcRef = useRef<string | null>(null);
   const retryCountRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stallRecoverCountRef = useRef(0);
+  const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearStallTimer = () => {
+    if (stallTimerRef.current) {
+      clearTimeout(stallTimerRef.current);
+      stallTimerRef.current = null;
+    }
+  };
+
+  const recoverStalledAudio = (el: HTMLAudioElement) => {
+    const cur = stateRef.current.song;
+    if (!cur || !isActiveRef.current || el !== audioRef.current) return;
+    if (stallRecoverCountRef.current >= 3) return;
+    stallRecoverCountRef.current += 1;
+    const resumeAt = el.currentTime > 0.5 ? el.currentTime : progressRef.current;
+    if (resumeAt > 0.5) pendingSeekRef.current = resumeAt;
+    const sep = cur.src.includes("?") ? "&" : "?";
+    el.src = `${cur.src}${sep}_recover=${stallRecoverCountRef.current}`;
+    el.load();
+    void el.play().then(() => setPlaying(true)).catch(() => {});
+  };
+
+  const scheduleStallRecovery = (el: HTMLAudioElement, delayMs: number) => {
+    if (stallTimerRef.current || el !== audioRef.current || !isActiveRef.current || el.paused) return;
+    if (stallRecoverCountRef.current >= 3) return;
+    stallTimerRef.current = setTimeout(() => {
+      stallTimerRef.current = null;
+      const activeEl = audioRef.current;
+      if (!activeEl || activeEl !== el || activeEl.paused || activeEl.ended) return;
+      if (activeEl.readyState >= 3) return;
+      recoverStalledAudio(activeEl);
+    }, delayMs);
+  };
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -589,7 +624,9 @@ export default function PlayBar({
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
       }
+      clearStallTimer();
       retryCountRef.current = 0;
+      stallRecoverCountRef.current = 0;
 
       const resumeAt = pendingSeekRef.current ?? 0;
       const shouldPlay = pendingPlayRef.current ?? true;
@@ -919,7 +956,10 @@ export default function PlayBar({
           onIndexChangeRef.current(0);
           return;
         }
-        if (current && (audio.error || !audio.currentSrc || audio.networkState === 3)) {
+        retryCountRef.current = 0;
+        stallRecoverCountRef.current = 0;
+        if (current && (audio.error || !audio.currentSrc || audio.networkState === 3 || (audio.readyState === 0 && progressRef.current > 0.5))) {
+          if (progressRef.current > 0.5) pendingSeekRef.current = progressRef.current;
           loadedSongIdRef.current = current.id;
           loadedSrcRef.current = current.src;
           audio.src = current.src;
@@ -987,8 +1027,11 @@ export default function PlayBar({
       stopOtherDeck(audio);
       setPlaying(false);
     } else {
-      // Ensure src is loaded if a previous load was interrupted, errored, or deferred
-      if ((audio.error || !audio.currentSrc || audio.networkState === 3) && song.src) {
+      retryCountRef.current = 0;
+      stallRecoverCountRef.current = 0;
+      // Ensure src is loaded if a previous load was interrupted, errored, or stalled
+      if ((audio.error || !audio.currentSrc || audio.networkState === 3 || (audio.readyState === 0 && progressRef.current > 0.5)) && song.src) {
+        if (progressRef.current > 0.5) pendingSeekRef.current = progressRef.current;
         loadedSongIdRef.current = song.id;
         loadedSrcRef.current = song.src;
         audio.src = song.src;
@@ -1002,6 +1045,23 @@ export default function PlayBar({
           setPlaybackState("playing");
         })
         .catch(() => {
+          if (song.src) {
+            if (progressRef.current > 0.5) pendingSeekRef.current = progressRef.current;
+            const sep = song.src.includes("?") ? "&" : "?";
+            audio.src = `${song.src}${sep}_resume=1`;
+            audio.load();
+            void audio
+              .play()
+              .then(() => {
+                setPlaying(true);
+                setPlaybackState("playing");
+              })
+              .catch(() => {
+                setPlaying(false);
+                setPlaybackState("paused");
+              });
+            return;
+          }
           setPlaying(false);
           setPlaybackState("paused");
         });
@@ -1166,9 +1226,27 @@ export default function PlayBar({
             if (stateRef.current.song) publishMetadata(stateRef.current.song);
             setPositionState(el.currentTime, el.duration || stateRef.current.song?.duration || 0);
           }}
+          onPlaying={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current) return;
+            clearStallTimer();
+            retryCountRef.current = 0;
+            stallRecoverCountRef.current = 0;
+          }}
+          onWaiting={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current || el.paused) return;
+            scheduleStallRecovery(el, 5000);
+          }}
+          onStalled={(e) => {
+            const el = e.currentTarget;
+            if (el !== audioRef.current || el.paused) return;
+            scheduleStallRecovery(el, 3500);
+          }}
           onPause={(e) => {
             const el = e.currentTarget;
             if (el !== audioRef.current || swappingTrackRef.current) return;
+            clearStallTimer();
             setPlaying(false);
             setPlaybackState("paused");
             setPositionState(el.currentTime, el.duration || stateRef.current.song?.duration || 0);
@@ -1176,6 +1254,7 @@ export default function PlayBar({
           onTimeUpdate={(e) => {
             const el = e.currentTarget;
             if (el !== audioRef.current) return;
+            clearStallTimer();
             if (scrubbingRef.current || el.seeking || performance.now() < seekLockUntilRef.current) return;
             const curTime = el.currentTime;
             setProgress(curTime);
@@ -1268,6 +1347,7 @@ export default function PlayBar({
           onEnded={(e) => {
             const el = e.currentTarget;
             if (el !== audioRef.current) return;
+            clearStallTimer();
             if (sleepTimer.mode === "track") {
               el.pause();
               setPlaying(false);
