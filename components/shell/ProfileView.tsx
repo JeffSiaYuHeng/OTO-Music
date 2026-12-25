@@ -481,7 +481,10 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
         )}
 
         {/* Playback Crossfade Setting */}
-        <div className="rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.18)]">
+        <div
+          data-tour="settings-preferences"
+          className="rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.18)]"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <div className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-[color-mix(in_srgb,var(--tint)_16%,transparent)] text-[var(--tint-text)]">

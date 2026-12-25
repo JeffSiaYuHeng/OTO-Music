@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
@@ -68,6 +68,7 @@ export default function UserGuideModal({
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState<SpotlightRect | null>(null);
   const [viewport, setViewport] = useState({ w: 1280, h: 800 });
+  const autoNavigatedAccountRef = useRef(false);
 
   const steps: TourStep[] = useMemo(
     () => [
@@ -137,7 +138,7 @@ export default function UserGuideModal({
       },
       {
         id: "settings",
-        selectors: ['[data-tour="sidebar-account"]', '[data-tour="mobile-library"]'],
+        selectors: ['[data-tour="sidebar-account"]', '[data-tour="settings-preferences"]'],
         icon: GearSix,
         color: "bg-amber-500/20 text-amber-400",
         titleZh: "账号、离线缓存与快捷键",
@@ -147,6 +148,7 @@ export default function UserGuideModal({
         actionLabelZh: "打开设置",
         actionLabelEn: "Open Settings",
         runAction: () => {
+          autoNavigatedAccountRef.current = false;
           onClose();
           onNavigate("account");
         },
@@ -165,19 +167,41 @@ export default function UserGuideModal({
 
   useEffect(() => {
     if (!open) {
+      if (autoNavigatedAccountRef.current) {
+        autoNavigatedAccountRef.current = false;
+        onNavigate("home");
+      }
       setStepIdx(0);
       return;
     }
+
+    const mobile = window.innerWidth < 768;
+    let t1: number | undefined;
+    let t2: number | undefined;
+
+    if (mobile && currentStep.id === "settings") {
+      autoNavigatedAccountRef.current = true;
+      onNavigate("account");
+      t1 = window.setTimeout(syncTarget, 80);
+      t2 = window.setTimeout(syncTarget, 260);
+    } else if (mobile && autoNavigatedAccountRef.current) {
+      autoNavigatedAccountRef.current = false;
+      onNavigate("home");
+      t1 = window.setTimeout(syncTarget, 60);
+    }
+
     syncTarget();
     const raf = window.requestAnimationFrame(syncTarget);
     window.addEventListener("resize", syncTarget);
     window.addEventListener("scroll", syncTarget, true);
     return () => {
+      if (t1) window.clearTimeout(t1);
+      if (t2) window.clearTimeout(t2);
       window.cancelAnimationFrame(raf);
       window.removeEventListener("resize", syncTarget);
       window.removeEventListener("scroll", syncTarget, true);
     };
-  }, [open, syncTarget]);
+  }, [open, currentStep, onNavigate, syncTarget]);
 
   useEffect(() => {
     if (!open) return;
