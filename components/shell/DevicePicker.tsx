@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { CaretDown, Check, Desktop, DeviceMobile, Globe } from '@phosphor-icons/react';
 import type { DeviceInfo } from '@/lib/use-active-device';
 
 interface DevicePickerProps {
@@ -13,35 +14,29 @@ interface DevicePickerProps {
   align?: "right" | "center";
 }
 
-function DeviceIcon({ platform, className = "size-3.5 shrink-0" }: { platform?: string; className?: string }) {
+function DeviceIcon({
+  platform,
+  active = false,
+  className = "size-4 shrink-0",
+}: {
+  platform?: string;
+  active?: boolean;
+  className?: string;
+}) {
+  const weight = active ? 'fill' : 'light';
   if (platform === 'ios' || platform === 'android') {
-    return (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
-        <line x1="10.5" y1="18.2" x2="13.5" y2="18.2" />
-      </svg>
-    );
+    return <DeviceMobile weight={weight} className={className} aria-hidden />;
   }
   if (platform === 'macos' || platform === 'windows' || platform === 'linux') {
-    return (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        <rect x="3" y="4.5" width="18" height="12" rx="2" />
-        <path d="M2 19.5h20" />
-      </svg>
-    );
+    return <Desktop weight={weight} className={className} aria-hidden />;
   }
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M3.6 9h16.8M3.6 15h16.8" />
-      <path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" />
-    </svg>
-  );
+  return <Globe weight={weight} className={className} aria-hidden />;
 }
 
 /**
  * Spotify Connect style output picker.
  * Renders the popover in a portal so ancestor `overflow-hidden` (e.g. mobile mini-player) never clips it.
+ * Hides the device name at rest and reveals it on hover/open to keep the bar clean.
  */
 export default function DevicePicker({
   devices,
@@ -80,12 +75,7 @@ export default function DevicePicker({
     updatePosition();
     const onDown = (e: PointerEvent) => {
       const target = e.target as Node;
-      if (
-        wrapRef.current?.contains(target) ||
-        menuRef.current?.contains(target)
-      ) {
-        return;
-      }
+      if (wrapRef.current?.contains(target) || menuRef.current?.contains(target)) return;
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
@@ -142,16 +132,16 @@ export default function DevicePicker({
                     isActive ? 'bg-white/14 font-semibold text-white' : 'text-white/80 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <DeviceIcon platform={device.platform} className={`size-4 shrink-0 ${isActive ? 'text-[var(--tint-text)]' : 'text-white/70'}`} />
+                  <DeviceIcon
+                    platform={device.platform}
+                    active={isActive}
+                    className={`size-4 shrink-0 ${isActive ? 'text-[var(--tint-text)]' : 'text-white/70'}`}
+                  />
                   <span className="min-w-0 flex-1 truncate">
                     {device.name}
                     {isSelf && <span className="text-white/45"> · this device</span>}
                   </span>
-                  {isActive && (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                  )}
+                  {isActive && <Check weight="bold" className="size-3.5 shrink-0" />}
                 </button>
               );
             })}
@@ -183,24 +173,29 @@ export default function DevicePicker({
             ? `press grid size-10 place-items-center rounded-full transition-colors ${
                 open || !isThisDevice ? 'bg-white/20 text-[var(--tint-text)]' : 'text-white/75 hover:bg-white/10 hover:text-white'
               }`
-            : "press flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+            : "group/dev press flex items-center gap-1 rounded-full px-2 py-1.5 text-[11px] font-medium text-white/75 transition-all duration-200 hover:bg-white/10 hover:text-white"
         }
       >
-        <DeviceIcon platform={active?.platform} className={iconOnly ? "size-[18px] shrink-0" : "size-3.5 shrink-0"} />
+        <DeviceIcon
+          platform={active?.platform}
+          active={open || !isThisDevice}
+          className={iconOnly ? "size-[19px] shrink-0" : "size-4 shrink-0"}
+        />
         {!iconOnly && (
           <>
-            <span className="hidden max-w-[90px] truncate sm:inline">{active?.name ?? 'This device'}</span>
-            <svg
-              className={`size-3 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <span
+              className={`hidden overflow-hidden whitespace-nowrap transition-all duration-200 sm:inline-block ${
+                open
+                  ? 'max-w-[100px] pl-0.5 opacity-100'
+                  : 'max-w-0 opacity-0 group-hover/dev:max-w-[100px] group-hover/dev:pl-0.5 group-hover/dev:opacity-100'
+              }`}
             >
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
+              {active?.name ?? 'This device'}
+            </span>
+            <CaretDown
+              weight="light"
+              className={`size-2.5 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+            />
           </>
         )}
       </button>

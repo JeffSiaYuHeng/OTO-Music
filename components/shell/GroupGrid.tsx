@@ -3,6 +3,7 @@
 import { memo, useDeferredValue, useMemo, useState } from 'react';
 import { thumbUrl } from '@/lib/client';
 import { useLanguage } from '@/lib/i18n';
+import TiltCover from './TiltCover';
 import type { Song } from '../types';
 import type { Group } from '@/src/library/collections';
 import { filterGroups, groupByAlbum, groupByArtist } from '@/src/library/collections';
@@ -70,7 +71,11 @@ function GroupGrid({ songs, mode, onOpenGroup, onBack }: GroupGridProps) {
                 className="group block w-full text-left"
                 aria-label={`Open ${group.name} — ${group.detail}`}
               >
-                <div className="relative aspect-square overflow-hidden rounded-[var(--r-md)] bg-surface-2">
+                <TiltCover
+                  hoverScale={1.06}
+                  maxTilt={7}
+                  className="aspect-square overflow-hidden rounded-[var(--r-md)] bg-surface-2 shadow-[0_8px_22px_rgba(0,0,0,0.28)]"
+                >
                   {group.coverUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -78,12 +83,12 @@ function GroupGrid({ songs, mode, onOpenGroup, onBack }: GroupGridProps) {
                       alt=""
                       loading="lazy"
                       decoding="async"
-                      className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      className="size-full object-cover"
                     />
                   ) : (
                     <span className="grid size-full place-items-center text-3xl text-label-4">♪</span>
                   )}
-                </div>
+                </TiltCover>
                 <p className="t-subheadline mt-2 truncate font-medium" title={group.name}>
                   {group.name}
                 </p>

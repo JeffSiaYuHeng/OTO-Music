@@ -1,6 +1,19 @@
 "use client";
 
 import { memo, useEffect, useMemo, useState } from "react";
+import {
+  ClockCounterClockwise,
+  CloudArrowDown,
+  Disc,
+  DownloadSimple,
+  GearSix,
+  House,
+  MagnifyingGlass,
+  MicrophoneStage,
+  MusicNotes,
+  Playlist,
+  PlusCircle,
+} from "@phosphor-icons/react";
 import { useLanguage } from "@/lib/i18n";
 import { usePwaInstall } from "@/lib/pwa-install";
 import { useOffline } from "@/lib/offline";
@@ -34,101 +47,32 @@ interface SidebarProps {
 const SIDEBAR_STORAGE_KEY = "oto.sidebarCollapsed";
 
 function NavIcon({ id, active }: { id: LibraryView | "playlist" | "add" | "install"; active?: boolean }) {
-  const cls = `size-[17px] shrink-0 transition-colors ${active ? "text-[var(--tint)]" : "text-[var(--tint-text)]/85"}`;
-  if (id === "install") {
-    return (
-      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="4" y="3" width="16" height="18" rx="3" />
-        <path d="M12 7v8" />
-        <polyline points="8.5 11.5 12 15 15.5 11.5" />
-      </svg>
-    );
+  const cls = `size-[18px] shrink-0 transition-colors ${active ? "text-[var(--tint)]" : "text-[var(--tint-text)]/85"}`;
+  const weight = active ? "fill" : "light";
+  switch (id) {
+    case "install":
+      return <DownloadSimple weight={weight} className={cls} aria-hidden />;
+    case "home":
+      return <House weight={weight} className={cls} aria-hidden />;
+    case "search":
+      return <MagnifyingGlass weight={weight} className={cls} aria-hidden />;
+    case "account":
+      return <GearSix weight={weight} className={cls} aria-hidden />;
+    case "offline":
+      return <CloudArrowDown weight={weight} className={cls} aria-hidden />;
+    case "recent":
+      return <ClockCounterClockwise weight={weight} className={cls} aria-hidden />;
+    case "artists":
+      return <MicrophoneStage weight={weight} className={cls} aria-hidden />;
+    case "albums":
+      return <Disc weight={weight} className={cls} aria-hidden />;
+    case "songs":
+      return <MusicNotes weight={weight} className={cls} aria-hidden />;
+    case "add":
+      return <PlusCircle weight={weight} className={cls} aria-hidden />;
+    default:
+      return <Playlist weight={weight} className={cls} aria-hidden />;
   }
-  if (id === "home") {
-    return (
-      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
-      </svg>
-    );
-  }
-  if (id === "search") {
-    return (
-      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="11" cy="11" r="7" />
-        <line x1="21" y1="21" x2="16.65" y2="16.65" />
-      </svg>
-    );
-  }
-  if (id === "account") {
-    return (
-      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="3" />
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-      </svg>
-    );
-  }
-  if (id === "offline") {
-    return (
-      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7.5v7" />
-        <polyline points="9 12 12 15 15 12" />
-      </svg>
-    );
-  }
-  if (id === "recent") {
-    return (
-      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="9" />
-        <polyline points="12 7 12 12 15.5 14" />
-      </svg>
-    );
-  }
-  if (id === "artists") {
-    return (
-      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 2.5a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0v-4a3 3 0 0 0-3-3z" />
-        <path d="M18.5 10.5v1a6.5 6.5 0 0 1-13 0v-1" />
-        <line x1="12" y1="18" x2="12" y2="21.5" />
-      </svg>
-    );
-  }
-  if (id === "albums") {
-    return (
-      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3.5" y="3.5" width="17" height="17" rx="3" />
-        <circle cx="12" cy="12" r="3.2" />
-      </svg>
-    );
-  }
-  if (id === "songs") {
-    return (
-      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M9 17.5V5.5l11-2v12" />
-        <circle cx="6.5" cy="17.5" r="2.5" />
-        <circle cx="17.5" cy="15.5" r="2.5" />
-      </svg>
-    );
-  }
-  if (id === "add") {
-    return (
-      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="9" />
-        <line x1="12" y1="8.2" x2="12" y2="15.8" />
-        <line x1="8.2" y1="12" x2="15.8" y2="12" />
-      </svg>
-    );
-  }
-  return (
-    <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      <line x1="8.5" y1="6.5" x2="20" y2="6.5" />
-      <line x1="8.5" y1="12" x2="20" y2="12" />
-      <line x1="8.5" y1="17.5" x2="20" y2="17.5" />
-      <circle cx="4.5" cy="6.5" r="1.1" fill="currentColor" stroke="none" />
-      <circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none" />
-      <circle cx="4.5" cy="17.5" r="1.1" fill="currentColor" stroke="none" />
-    </svg>
-  );
 }
 
 function Sidebar({

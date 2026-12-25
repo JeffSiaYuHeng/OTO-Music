@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChatText, Queue, SpeakerHigh, SpeakerLow, SpeakerX, X } from "@phosphor-icons/react";
 import type { Song } from "../types";
+import TiltCover from "./TiltCover";
 import { api, fmtTime, getAccessKey, thumbUrl } from "@/lib/client";
 import { getLyricOffset, setLyricOffset } from "@/lib/lyrics-offset";
 import { useLanguage } from "@/lib/i18n";
@@ -1471,32 +1473,29 @@ export default function FullscreenPlayer({
       )}
 
       {/* ==================== DESKTOP LAYOUT (>= 768px) ==================== */}
-      <div className="relative z-10 hidden items-center justify-end px-6 pt-5 md:flex">
-        <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/25 p-1 backdrop-blur-2xl">
-          <button
-            onClick={requestClose}
-            aria-label="Close fullscreen"
-            title="Close (Esc)"
-            className="press grid size-8 place-items-center rounded-full text-white/85 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/20 hover:text-white active:scale-95"
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
+      <div className="relative z-10 hidden items-center justify-end px-7 pt-6 md:flex">
+        <button
+          type="button"
+          onClick={requestClose}
+          aria-label="Close fullscreen"
+          title="Close (Esc)"
+          className="hit-44 press grid size-8 place-items-center text-white/70 transition-all duration-200 ease-out hover:scale-110 hover:text-white active:scale-95"
+        >
+          <X weight="light" size={22} aria-hidden />
+        </button>
       </div>
 
       <div className="relative z-10 mx-auto hidden min-h-0 w-full max-w-[1220px] flex-1 flex-row items-center gap-16 px-14 py-6 md:flex">
         <div key={`desk-art-${song.id}`} className="flex w-full max-w-[360px] shrink-0 flex-col" style={{ animation: "oto-track-swap 340ms cubic-bezier(0.32, 0.72, 0, 1) both" }}>
-          <div
+          <TiltCover
+            baseScale={playing ? 1 : 0.82}
+            hoverScale={1.06}
+            maxTilt={7}
             className="mx-auto aspect-square w-full overflow-hidden rounded-[16px] bg-white/10"
             style={{
-              transform: playing ? "scale(1)" : "scale(0.82)",
               boxShadow: playing
                 ? "0 28px 72px rgba(0, 0, 0, 0.62)"
                 : "0 12px 30px rgba(0, 0, 0, 0.36)",
-              transition: "transform 480ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 480ms ease",
             }}
           >
             {song.coverUrl ? (
@@ -1505,7 +1504,7 @@ export default function FullscreenPlayer({
             ) : (
               <div className="grid h-full w-full place-items-center text-6xl text-white/40">♪</div>
             )}
-          </div>
+          </TiltCover>
 
           <div className="mt-6 flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -1836,19 +1835,11 @@ export default function FullscreenPlayer({
             }`}
           >
             {volume <= 0.001 ? (
-              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none" />
-                <line x1="22" y1="9" x2="16" y2="15" />
-                <line x1="16" y1="9" x2="22" y2="15" />
-              </svg>
+              <SpeakerX weight="light" className="size-[17px]" aria-hidden />
             ) : volume < 0.5 ? (
-              <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
-              </svg>
+              <SpeakerLow weight="fill" className="size-[17px]" aria-hidden />
             ) : (
-              <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42zm2.83-2.83a9 9 0 0 1 0 12.73l1.41 1.41a11 11 0 0 0 0-15.56l-1.41 1.42z" />
-              </svg>
+              <SpeakerHigh weight="fill" className="size-[17px]" aria-hidden />
             )}
           </button>
         </div>
@@ -1869,9 +1860,7 @@ export default function FullscreenPlayer({
               rightTab === "lyrics" ? "bg-white text-black" : "text-white/75 hover:bg-white/10"
             }`}
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            </svg>
+            <ChatText weight={rightTab === "lyrics" ? "fill" : "light"} className="size-[16px]" aria-hidden />
           </button>
           <button
             onClick={() => setRightTab("queue")}
@@ -1880,14 +1869,7 @@ export default function FullscreenPlayer({
               rightTab === "queue" ? "bg-white text-black" : "text-white/75 hover:bg-white/10"
             }`}
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-              <line x1="8" y1="6" x2="21" y2="6" />
-              <line x1="8" y1="12" x2="21" y2="12" />
-              <line x1="8" y1="18" x2="21" y2="18" />
-              <circle cx="4" cy="6" r="1" />
-              <circle cx="4" cy="12" r="1" />
-              <circle cx="4" cy="18" r="1" />
-            </svg>
+            <Queue weight={rightTab === "queue" ? "fill" : "light"} className="size-[16px]" aria-hidden />
           </button>
         </div>
       </div>
