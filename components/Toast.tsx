@@ -1,12 +1,14 @@
 'use client';
 
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { CheckCircle, Info, WarningCircle, XCircle } from '@phosphor-icons/react';
 
 type ToastKind = 'success' | 'error' | 'info' | 'warning';
 interface Toast {
   id: number;
   kind: ToastKind;
   message: string;
+  exiting?: boolean;
 }
 
 const ToastContext = createContext<(message: string, kind?: ToastKind) => void>(() => {});
@@ -15,13 +17,34 @@ export function useToast() {
   return useContext(ToastContext);
 }
 
-/** §7.7 — colour is never the only signal: each kind carries a glyph. */
-const KIND: Record<ToastKind, { glyph: string; cls: string }> = {
-  success: { glyph: '✓', cls: 'border-[color-mix(in_srgb,var(--success)_45%,transparent)] bg-[color-mix(in_srgb,var(--success)_14%,transparent)] text-[color-mix(in_srgb,var(--success)_80%,white)]' },
-  error: { glyph: '✕', cls: 'border-[color-mix(in_srgb,var(--danger)_45%,transparent)] bg-[color-mix(in_srgb,var(--danger)_14%,transparent)] text-[color-mix(in_srgb,var(--danger)_80%,white)]' },
-  warning: { glyph: '!', cls: 'border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[color-mix(in_srgb,var(--warning)_14%,transparent)] text-[color-mix(in_srgb,var(--warning)_80%,white)]' },
-  info: { glyph: 'i', cls: 'border-[color-mix(in_srgb,var(--info)_45%,transparent)] bg-[color-mix(in_srgb,var(--info)_14%,transparent)] text-[var(--info)]' },
+/** §7.7 — colour is never the only signal: each kind carries a Phosphor icon. */
+const KIND: Record<ToastKind, { cls: string }> = {
+  success: {
+    cls: 'border-[color-mix(in_srgb,var(--success)_42%,transparent)] bg-[color-mix(in_srgb,var(--success)_14%,rgb(24_24_28_/_0.88))] text-[color-mix(in_srgb,var(--success)_85%,white)]',
+  },
+  error: {
+    cls: 'border-[color-mix(in_srgb,var(--danger)_42%,transparent)] bg-[color-mix(in_srgb,var(--danger)_14%,rgb(24_24_28_/_0.88))] text-[color-mix(in_srgb,var(--danger)_85%,white)]',
+  },
+  warning: {
+    cls: 'border-[color-mix(in_srgb,var(--warning)_42%,transparent)] bg-[color-mix(in_srgb,var(--warning)_14%,rgb(24_24_28_/_0.88))] text-[color-mix(in_srgb,var(--warning)_85%,white)]',
+  },
+  info: {
+    cls: 'border-[color-mix(in_srgb,var(--info)_42%,transparent)] bg-[color-mix(in_srgb,var(--info)_14%,rgb(24_24_28_/_0.88))] text-[var(--info)]',
+  },
 };
+
+function ToastIcon({ kind }: { kind: ToastKind }) {
+  switch (kind) {
+    case 'success':
+      return <CheckCircle weight="fill" className="size-4 shrink-0" aria-hidden />;
+    case 'error':
+      return <XCircle weight="fill" className="size-4 shrink-0" aria-hidden />;
+    case 'warning':
+      return <WarningCircle weight="fill" className="size-4 shrink-0" aria-hidden />;
+    default:
+      return <Info weight="fill" className="size-4 shrink-0" aria-hidden />;
+  }
+}
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -29,11 +52,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const push = useCallback((message: string, kind: ToastKind = 'info') => {
     const id = Date.now() + Math.random();
     setToasts((prev) => {
-      // De-duplicate identical messages of the same kind.
-      if (prev.some((t) => t.message === message && t.kind === kind)) return prev;
+      if (prev.some((t) => !t.exiting && t.message === message && t.kind === kind)) return prev;
       return [...prev, { id, kind, message }];
     });
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4000);
+    setTimeout(() => {
+      setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, exiting: true } : t)));
+    }, 3700);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3920);
   }, []);
 
   const value = useMemo(() => push, [push]);
@@ -44,19 +71,22 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       <div
         aria-live="polite"
         aria-atomic="false"
-        className="pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4"
-        style={{ bottom: 'calc(var(--player-h) + env(safe-area-inset-bottom) + var(--space-4))' }}
+        className="pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4 md:items-end md:pr-6"
+        style={{ bottom: 'calc(var(--player-h) + env(safe-area-inset-bottom) + var(--space-5))' }}
       >
         {toasts.map((t) => (
           <div
             key={t.id}
             role={t.kind === 'error' ? 'alert' : 'status'}
-            className={`pointer-events-auto flex w-full max-w-sm items-center gap-2 rounded-[var(--r-pill)] border px-4 py-2.5 shadow-lg backdrop-blur-xl ${KIND[t.kind].cls}`}
+            style={{
+              animation: t.exiting
+                ? 'oto-toast-out var(--dur-exit) var(--ease-enter) forwards'
+                : 'oto-toast-in var(--dur-enter) var(--ease-overshoot) both',
+            }}
+            className={`pointer-events-auto flex w-fit max-w-[min(92vw,360px)] items-center gap-2.5 rounded-[var(--r-pill)] border px-4 py-2.5 shadow-2xl backdrop-blur-xl ${KIND[t.kind].cls}`}
           >
-            <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-full border border-current text-[10px] font-bold">
-              {KIND[t.kind].glyph}
-            </span>
-            <span className="t-footnote">{t.message}</span>
+            <ToastIcon kind={t.kind} />
+            <span className="t-footnote font-medium">{t.message}</span>
           </div>
         ))}
       </div>

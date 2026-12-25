@@ -1225,9 +1225,7 @@ export default function PlayBar({
 
   return (
     <div
-      className={`pointer-events-none absolute inset-x-0 bottom-4 z-40 flex px-4 ${
-        barCollapsed ? "justify-end" : "justify-center"
-      }`}
+      className="pointer-events-none absolute inset-x-0 bottom-4 z-40 px-4"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       {shouldPreloadNext && nextTrack && (
@@ -1391,10 +1389,18 @@ export default function PlayBar({
         />
       ))}
 
-      {barCollapsed ? (
-        <div className="oto-glass pointer-events-auto relative hidden md:flex h-[52px] max-w-[290px] items-center gap-2 overflow-hidden rounded-full pl-2 pr-2.5 shadow-2xl">
+      <div className="hidden w-full grid-cols-1 items-end md:grid">
+        <div
+          aria-hidden={!barCollapsed}
+          className={`oto-glass col-start-1 row-start-1 relative flex h-[52px] w-full max-w-[290px] items-center gap-2 justify-self-end overflow-hidden rounded-full pl-2 pr-2.5 shadow-2xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            barCollapsed
+              ? "pointer-events-auto translate-x-0 scale-100 opacity-100"
+              : "pointer-events-none translate-x-6 scale-95 opacity-0"
+          }`}
+        >
           <button
             type="button"
+            tabIndex={barCollapsed ? 0 : -1}
             onClick={song ? onOpenFullscreen : () => toggleBarCollapsed(false)}
             className="flex min-w-0 flex-1 items-center gap-2 text-left"
           >
@@ -1413,6 +1419,7 @@ export default function PlayBar({
           </button>
           <button
             type="button"
+            tabIndex={barCollapsed ? 0 : -1}
             onClick={toggle}
             disabled={queue.length === 0}
             aria-label={playing ? t("player.pause") : t("player.play")}
@@ -1431,6 +1438,7 @@ export default function PlayBar({
           </button>
           <button
             type="button"
+            tabIndex={barCollapsed ? 0 : -1}
             onClick={() => toggleBarCollapsed(false)}
             aria-label={t("player.expandBar")}
             title={t("player.expandBar")}
@@ -1449,8 +1457,15 @@ export default function PlayBar({
             </span>
           )}
         </div>
-      ) : (
-      <div className="oto-glass pointer-events-auto hidden md:flex h-[60px] w-full max-w-[760px] items-center gap-3 rounded-full pl-4 pr-2.5">
+
+        <div
+          aria-hidden={barCollapsed}
+          className={`oto-glass col-start-1 row-start-1 flex h-[60px] w-full max-w-[760px] items-center gap-3 justify-self-center rounded-full pl-4 pr-2.5 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            barCollapsed
+              ? "pointer-events-none translate-x-10 scale-[0.94] opacity-0"
+              : "pointer-events-auto translate-x-0 scale-100 opacity-100"
+          }`}
+        >
         <div className="flex shrink-0 items-center gap-1">
           <button
             onClick={onToggleShuffle}
@@ -1890,7 +1905,7 @@ export default function PlayBar({
           )}
         </div>
       </div>
-      )}
+      </div>
     </div>
   );
 }
