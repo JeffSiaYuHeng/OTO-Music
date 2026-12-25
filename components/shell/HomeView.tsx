@@ -341,6 +341,19 @@ function HomeView({
         <div className="flex items-end justify-between gap-3">
           <h1 className="t-title-large font-bold tracking-tight text-label">{greeting}</h1>
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("oto:open-guide"))}
+              aria-label={t("nav.guide")}
+              title={t("nav.guide")}
+              className="press grid size-8 place-items-center rounded-full border border-white/15 bg-white/[0.08] text-white/85 backdrop-blur-md transition-colors hover:bg-white/[0.15] md:hidden"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <circle cx="12" cy="12" r="9.5" />
+                <path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.8c0 1.6-2.4 2.1-2.4 3.5" />
+                <circle cx="12" cy="17.2" r="0.9" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
             {showInstallBtn && (
               <button
                 type="button"

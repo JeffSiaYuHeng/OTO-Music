@@ -19,7 +19,6 @@ import { useLanguage } from "@/lib/i18n";
 import { usePwaInstall } from "@/lib/pwa-install";
 import { useOffline } from "@/lib/offline";
 import type { Song } from "../types";
-import UserGuideModal from "./UserGuideModal";
 
 export type LibraryView =
   | "home"
@@ -44,6 +43,7 @@ interface SidebarProps {
   onCreatePlaylist: (name: string) => void;
   onOpenDownload: () => void;
   downloadActive: boolean;
+  onOpenGuide?: () => void;
 }
 
 const SIDEBAR_STORAGE_KEY = "oto.sidebarCollapsed";
@@ -88,6 +88,7 @@ function Sidebar({
   onCreatePlaylist,
   onOpenDownload,
   downloadActive,
+  onOpenGuide,
 }: SidebarProps) {
   const { t } = useLanguage();
   const { isStandalone, installed, triggerInstall } = usePwaInstall();
@@ -96,7 +97,11 @@ function Sidebar({
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [collapsed, setCollapsed] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
+
+  const openGuide = () => {
+    if (onOpenGuide) onOpenGuide();
+    else window.dispatchEvent(new CustomEvent("oto:open-guide"));
+  };
 
   useEffect(() => {
     try {
@@ -196,6 +201,7 @@ function Sidebar({
           />
           <Row
             collapsed={collapsed}
+            tourId="sidebar-search"
             active={!playlist && view === "search"}
             icon={<NavIcon id="search" active={!playlist && view === "search"} />}
             label={t("nav.search")}
@@ -206,7 +212,7 @@ function Sidebar({
           />
         </ul>
 
-        <Section title={t("nav.library")} collapsed={collapsed} className="mt-4">
+        <Section title={t("nav.library")} collapsed={collapsed} className="mt-4" tourId="sidebar-library">
           <Row
             collapsed={collapsed}
             active={playlist === "Favourite Songs"}
@@ -360,6 +366,7 @@ function Sidebar({
         <Section title={t("nav.tools")} collapsed={collapsed} className="mt-4">
           <Row
             collapsed={collapsed}
+            tourId="sidebar-add"
             active={!playlist && view === "download"}
             icon={<NavIcon id="add" active={!playlist && view === "download"} />}
             label={t("nav.addMusic")}
@@ -378,6 +385,7 @@ function Sidebar({
           )}
           <Row
             collapsed={collapsed}
+            tourId="sidebar-account"
             active={!playlist && view === "account"}
             icon={<NavIcon id="account" active={!playlist && view === "account"} />}
             label={t("nav.account")}
@@ -395,7 +403,7 @@ function Sidebar({
           <>
             <button
               type="button"
-              onClick={() => setGuideOpen(true)}
+              onClick={openGuide}
               aria-label={t("nav.guide")}
               title={t("nav.guide")}
               className="press grid size-7 place-items-center rounded-lg text-label-3 transition-colors hover:bg-white/10 hover:text-label"
@@ -416,7 +424,7 @@ function Sidebar({
             </p>
             <button
               type="button"
-              onClick={() => setGuideOpen(true)}
+              onClick={openGuide}
               aria-label={t("nav.guide")}
               title={t("nav.guide")}
               className="press inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.09] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-label-2 transition-colors hover:border-white/[0.16] hover:bg-white/[0.09] hover:text-label"
@@ -427,7 +435,6 @@ function Sidebar({
           </>
         )}
       </div>
-      <UserGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
     </aside>
   );
 }
@@ -437,14 +444,16 @@ function Section({
   collapsed,
   children,
   className = "",
+  tourId,
 }: {
   title: string;
   collapsed?: boolean;
   children: React.ReactNode;
   className?: string;
+  tourId?: string;
 }) {
   return (
-    <div className={className}>
+    <div className={className} data-tour={tourId}>
       {collapsed ? (
         <div className="my-2 border-t border-white/[0.08]" />
       ) : (
@@ -466,6 +475,7 @@ function Row({
   highlightBadge,
   collapsed,
   active,
+  tourId,
   onClick,
 }: {
   icon: React.ReactNode;
@@ -474,11 +484,13 @@ function Row({
   highlightBadge?: boolean;
   collapsed?: boolean;
   active?: boolean;
+  tourId?: string;
   onClick: () => void;
 }) {
   return (
     <li>
       <button
+        data-tour={tourId}
         onClick={onClick}
         title={collapsed ? label : undefined}
         aria-label={collapsed ? label : undefined}

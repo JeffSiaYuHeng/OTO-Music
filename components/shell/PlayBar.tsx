@@ -1459,6 +1459,7 @@ export default function PlayBar({
         </div>
 
         <div
+          data-tour="playbar-controls"
           aria-hidden={barCollapsed}
           className={`oto-glass col-start-1 row-start-1 flex h-[60px] w-full max-w-[760px] items-center gap-3 justify-self-center rounded-full pl-4 pr-2.5 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             barCollapsed

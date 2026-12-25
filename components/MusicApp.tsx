@@ -18,6 +18,7 @@ import MobileLibraryHub from "./shell/MobileLibraryHub";
 import MobileBottomDock, { type MobileTab } from "./shell/MobileBottomDock";
 import { EditModal, ConfirmModal } from "./Modals";
 import PwaInstallSheet from "./PwaInstallSheet";
+import UserGuideModal from "./shell/UserGuideModal";
 import type { DownloadTask, Song } from "./types";
 
 const DownloadView = dynamic(() => import("./shell/DownloadView"));
@@ -755,6 +756,13 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const prevViewRef = useRef<LibraryView>("home");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchScope, setSearchScope] = useState<SearchScope>("library");
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  useEffect(() => {
+    const onOpenGuide = () => setGuideOpen(true);
+    window.addEventListener("oto:open-guide", onOpenGuide);
+    return () => window.removeEventListener("oto:open-guide", onOpenGuide);
+  }, []);
 
   useEffect(() => {
     if (view !== "search") {
@@ -999,6 +1007,7 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
           onCreatePlaylist={(name) => void handleCreatePlaylist(name)}
           onOpenDownload={handleOpenDownload}
           downloadActive={downloadActive}
+          onOpenGuide={() => setGuideOpen(true)}
         />
 
         <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -1259,6 +1268,16 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
       )}
 
       <PwaInstallSheet />
+      <UserGuideModal
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        onNavigate={(nextView) => {
+          setPlaylist(null);
+          setOpenGroup(null);
+          setView(nextView);
+        }}
+        onOpenDownload={handleOpenDownload}
+      />
 
       <p className="sr-only" suppressHydrationWarning>
         Library synced at {new Date(syncedAt).toLocaleString()}

@@ -439,6 +439,7 @@ function MobileBottomDock({
               <button
                 key={tab.id}
                 type="button"
+                data-tour={`mobile-${tab.id}`}
                 onClick={() => onSelectTab(tab.id)}
                 className={`press flex h-[46px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors ${
                   active ? "bg-white/14 text-[var(--tint-text)]" : "text-white/75 hover:text-white"
