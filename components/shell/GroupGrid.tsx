@@ -72,7 +72,7 @@ function GroupGrid({ songs, mode, onOpenGroup, onBack }: GroupGridProps) {
                 aria-label={`Open ${group.name} — ${group.detail}`}
               >
                 <TiltCover
-                  hoverScale={1.06}
+                  hoverScale={1}
                   maxTilt={7}
                   className="aspect-square overflow-hidden rounded-[var(--r-md)] bg-surface-2 shadow-[0_8px_22px_rgba(0,0,0,0.28)]"
                 >

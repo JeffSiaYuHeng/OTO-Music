@@ -757,15 +757,6 @@ function Shell({ initialSongs, playlists, binaries, generatedAt, authRequired, i
   const [searchScope, setSearchScope] = useState<SearchScope>("library");
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("oto.searchScope");
-      if (saved === "online" || saved === "library") setSearchScope(saved);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  useEffect(() => {
     if (view !== "search") {
       prevViewRef.current = view;
     }

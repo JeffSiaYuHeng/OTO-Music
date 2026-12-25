@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useMemo, useState } from "react";
 import {
+  BookOpen,
   ClockCounterClockwise,
   CloudArrowDown,
   Disc,
@@ -18,6 +19,7 @@ import { useLanguage } from "@/lib/i18n";
 import { usePwaInstall } from "@/lib/pwa-install";
 import { useOffline } from "@/lib/offline";
 import type { Song } from "../types";
+import UserGuideModal from "./UserGuideModal";
 
 export type LibraryView =
   | "home"
@@ -94,6 +96,7 @@ function Sidebar({
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [collapsed, setCollapsed] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -385,22 +388,46 @@ function Sidebar({
 
       <div
         className={`flex items-center border-t border-[var(--sep)] py-2.5 ${
-          collapsed ? "justify-center px-2" : "gap-2.5 px-3.5"
+          collapsed ? "flex-col justify-center gap-2 px-2" : "justify-between gap-2 px-3.5"
         }`}
       >
         {collapsed ? (
-          <span
-            title={`OTO Music · ${t("nav.tracksCount", { count: songs.length })}`}
-            className="t-caption-2 tabular font-semibold text-label-3"
-          >
-            {songs.length}
-          </span>
+          <>
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              aria-label={t("nav.guide")}
+              title={t("nav.guide")}
+              className="press grid size-7 place-items-center rounded-lg text-label-3 transition-colors hover:bg-white/10 hover:text-label"
+            >
+              <BookOpen weight="light" className="size-4" aria-hidden />
+            </button>
+            <span
+              title={`OTO Music · ${t("nav.tracksCount", { count: songs.length })}`}
+              className="t-caption-2 tabular font-semibold text-label-3"
+            >
+              {songs.length}
+            </span>
+          </>
         ) : (
-          <p className="t-caption-2 tabular truncate leading-tight text-label-3">
-            {t("nav.tracksCount", { count: songs.length })}
-          </p>
+          <>
+            <p className="t-caption-2 tabular truncate leading-tight text-label-3">
+              {t("nav.tracksCount", { count: songs.length })}
+            </p>
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              aria-label={t("nav.guide")}
+              title={t("nav.guide")}
+              className="press inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.09] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-label-2 transition-colors hover:border-white/[0.16] hover:bg-white/[0.09] hover:text-label"
+            >
+              <BookOpen weight="light" className="size-3.5 text-[var(--tint-text)]" aria-hidden />
+              <span>{t("nav.guide")}</span>
+            </button>
+          </>
         )}
       </div>
+      <UserGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
     </aside>
   );
 }

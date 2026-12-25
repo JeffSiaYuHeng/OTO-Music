@@ -1707,33 +1707,141 @@ export default function PlayBar({
           }}
           className="flex shrink-0 items-center gap-1"
         >
-          {volumeOpen ? (
-            <div
-              className="flex items-center gap-2 rounded-full border border-white/18 bg-white/[0.09] px-2.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-200"
-              style={{ animation: "oto-view-in 180ms var(--ease-enter) both" }}
-            >
+          {/* Secondary utility buttons (smoothly tuck away while volume slider expands) */}
+          <div
+            aria-hidden={volumeOpen}
+            className={`flex items-center gap-1 overflow-hidden transition-[width,opacity,transform] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+              volumeOpen
+                ? "pointer-events-none w-0 scale-90 opacity-0"
+                : "w-[110px] scale-100 opacity-100"
+            }`}
+          >
+            <div className="relative" ref={sleepWrapRef}>
               <button
                 type="button"
-                onClick={toggleMute}
-                title={volume <= 0.005 ? t("player.unmute") : t("player.mute")}
-                aria-label={volume <= 0.005 ? t("player.unmute") : t("player.mute")}
-                className="press text-white/90 hover:text-white"
+                tabIndex={volumeOpen ? -1 : 0}
+                onClick={() => setSleepOpen((v) => !v)}
+                aria-expanded={sleepOpen}
+                aria-label="Sleep Timer"
+                title={
+                  sleepTimer.mode === "track"
+                    ? "Sleep after this track"
+                    : sleepTimer.mode === "until" && sleepRemainingSec !== null
+                      ? `Sleep in ${fmtTime(sleepRemainingSec)}`
+                      : "Sleep Timer"
+                }
+                className={`press flex h-8 items-center gap-1 rounded-full px-2 transition-colors hover:bg-white/10 ${
+                  sleepTimer.mode !== "off" ? "bg-white/15 text-[var(--tint-text)]" : "text-white/75 hover:text-white"
+                }`}
               >
-                {volume <= 0.005 ? (
-                  <svg className="size-4 text-[var(--danger)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                    <line x1="23" y1="9" x2="17" y2="15" />
-                    <line x1="17" y1="9" x2="23" y2="15" />
-                  </svg>
-                ) : (
-                  <svg className="size-4" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
-                  </svg>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+                {sleepTimer.mode === "track" && <span className="text-[10px] font-semibold">End</span>}
+                {sleepTimer.mode === "until" && sleepRemainingSec !== null && (
+                  <span className="tabular text-[10px] font-semibold">{fmtTime(sleepRemainingSec)}</span>
                 )}
               </button>
+              {sleepOpen && !volumeOpen && (
+                <div
+                  role="menu"
+                  aria-label="Sleep Timer"
+                  className="oto-glass absolute bottom-[calc(100%+8px)] right-0 z-40 w-44 overflow-hidden rounded-[16px] p-1 text-white"
+                  style={{
+                    transformOrigin: "bottom right",
+                    animation: "oto-menu-in 220ms cubic-bezier(0.32, 0.72, 0, 1) both",
+                  }}
+                >
+                  <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                    {t("player.sleepTimer")}
+                  </p>
+                  {[
+                    { label: t("player.timerOff"), active: sleepTimer.mode === "off", run: () => onSetSleepTimer({ mode: "off" }) },
+                    { label: t("player.timerTrack"), active: sleepTimer.mode === "track", run: () => onSetSleepTimer({ mode: "track" }) },
+                    { label: t("player.min15"), active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 15 * 60_000 }) },
+                    { label: t("player.min30"), active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 30 * 60_000 }) },
+                    { label: t("player.min45"), active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 45 * 60_000 }) },
+                    { label: t("player.hour1"), active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 60 * 60_000 }) },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        opt.run();
+                        setSleepOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-[11px] px-3 py-1.5 text-left text-[12.5px] transition-colors ${
+                        opt.active ? "bg-white/14 font-semibold text-white" : "text-white/80 hover:bg-white/10 hover:text-white"
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      {opt.active && <span className="text-[var(--tint-text)]">✓</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              tabIndex={volumeOpen ? -1 : 0}
+              onClick={() => onToggleRightPanel("lyrics")}
+              aria-pressed={rightPanel === "lyrics"}
+              aria-label="Lyrics"
+              title="Lyrics"
+              className={`press grid size-8 shrink-0 place-items-center rounded-full transition-colors hover:bg-white/10 ${
+                rightPanel === "lyrics" ? "bg-white/15 text-[var(--tint-text)]" : "text-white/80 hover:text-white"
+              }`}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                <path d="M9 10h.01M14 10h.01" strokeWidth="3" />
+              </svg>
+            </button>
+
+            <button
+              tabIndex={volumeOpen ? -1 : 0}
+              onClick={() => onToggleRightPanel("queue")}
+              aria-pressed={rightPanel === "queue"}
+              aria-label="Playing Next Queue"
+              title="Playing Next"
+              className={`press grid size-8 shrink-0 place-items-center rounded-full transition-colors hover:bg-white/10 ${
+                rightPanel === "queue" ? "bg-white/15 text-[#0a84ff]" : "text-white/80 hover:text-white"
+              }`}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                <line x1="9" y1="6" x2="20" y2="6" />
+                <line x1="9" y1="12" x2="20" y2="12" />
+                <line x1="9" y1="18" x2="20" y2="18" />
+                <circle cx="4.5" cy="6" r="1.2" fill="currentColor" stroke="none" />
+                <circle cx="4.5" cy="12" r="1.2" fill="currentColor" stroke="none" />
+                <circle cx="4.5" cy="18" r="1.2" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+          </div>
+
+          {/* Smoothly expanding/collapsing volume pill */}
+          <div
+            className={`flex items-center rounded-full border transition-[background-color,border-color,padding,box-shadow] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+              volumeOpen
+                ? "border-white/18 bg-white/[0.09] p-0.5 pl-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]"
+                : "border-transparent bg-transparent p-0 shadow-none"
+            }`}
+          >
+            <div
+              aria-hidden={!volumeOpen}
+              className={`flex origin-right items-center gap-2 overflow-hidden transition-[width,opacity,transform,margin] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                volumeOpen
+                  ? "mr-1.5 w-[112px] scale-x-100 opacity-100"
+                  : "pointer-events-none mr-0 w-0 scale-x-75 opacity-0"
+              }`}
+            >
+              <span className="tabular w-7 shrink-0 text-right text-[11px] font-semibold text-white/75">
+                {Math.round(volume * 100)}%
+              </span>
               <div
                 role="slider"
-                tabIndex={0}
+                tabIndex={volumeOpen ? 0 : -1}
                 aria-label={t("player.volume")}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -1750,159 +1858,60 @@ export default function PlayBar({
                   const next = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
                   applyVolume(next);
                 }}
-                className="h-[6px] w-20 cursor-pointer overflow-hidden rounded-full bg-white/25"
+                className="group -my-2 flex h-7 w-[74px] shrink-0 cursor-pointer select-none touch-none items-center"
               >
-                <div className="h-full rounded-full bg-white" style={{ width: `${Math.round(volume * 100)}%` }} />
-              </div>
-              <button
-                onClick={() => setVolumeOpen(false)}
-                aria-label="Close volume slider"
-                className="press grid size-5 place-items-center rounded-full text-xs text-white/75 hover:bg-white/10 hover:text-white"
-              >
-                ✕
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="relative" ref={sleepWrapRef}>
-                <button
-                  type="button"
-                  onClick={() => setSleepOpen((v) => !v)}
-                  aria-expanded={sleepOpen}
-                  aria-label="Sleep Timer"
-                  title={
-                    sleepTimer.mode === "track"
-                      ? "Sleep after this track"
-                      : sleepTimer.mode === "until" && sleepRemainingSec !== null
-                        ? `Sleep in ${fmtTime(sleepRemainingSec)}`
-                        : "Sleep Timer"
-                  }
-                  className={`press flex h-8 items-center gap-1 rounded-full px-2 transition-colors hover:bg-white/10 ${
-                    sleepTimer.mode !== "off" ? "bg-white/15 text-[var(--tint-text)]" : "text-white/75 hover:text-white"
-                  }`}
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                  </svg>
-                  {sleepTimer.mode === "track" && <span className="text-[10px] font-semibold">End</span>}
-                  {sleepTimer.mode === "until" && sleepRemainingSec !== null && (
-                    <span className="tabular text-[10px] font-semibold">{fmtTime(sleepRemainingSec)}</span>
-                  )}
-                </button>
-                {sleepOpen && (
+                <div className="h-[5px] w-full overflow-hidden rounded-full bg-white/25 transition-[height] duration-150 group-hover:h-[7px]">
                   <div
-                    role="menu"
-                    aria-label="Sleep Timer"
-                    className="oto-glass absolute bottom-[calc(100%+8px)] right-0 z-40 w-44 overflow-hidden rounded-[16px] p-1 text-white"
-                    style={{
-                      transformOrigin: "bottom right",
-                      animation: "oto-menu-in 220ms cubic-bezier(0.32, 0.72, 0, 1) both",
-                    }}
-                  >
-                    <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/45">
-                      {t("player.sleepTimer")}
-                    </p>
-                    {[
-                      { label: t("player.timerOff"), active: sleepTimer.mode === "off", run: () => onSetSleepTimer({ mode: "off" }) },
-                      { label: t("player.timerTrack"), active: sleepTimer.mode === "track", run: () => onSetSleepTimer({ mode: "track" }) },
-                      { label: t("player.min15"), active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 15 * 60_000 }) },
-                      { label: t("player.min30"), active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 30 * 60_000 }) },
-                      { label: t("player.min45"), active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 45 * 60_000 }) },
-                      { label: t("player.hour1"), active: false, run: () => onSetSleepTimer({ mode: "until", endsAt: Date.now() + 60 * 60_000 }) },
-                    ].map((opt) => (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          opt.run();
-                          setSleepOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-[11px] px-3 py-1.5 text-left text-[12.5px] transition-colors ${
-                          opt.active ? "bg-white/14 font-semibold text-white" : "text-white/80 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        {opt.active && <span className="text-[var(--tint-text)]">✓</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                    className="h-full w-full origin-left rounded-full bg-white transition-transform duration-100 ease-out will-change-transform"
+                    style={{ transform: `scaleX(${Math.min(1, Math.max(0, volume))})` }}
+                  />
+                </div>
               </div>
+            </div>
 
-              <button
-                onClick={() => onToggleRightPanel("lyrics")}
-                aria-pressed={rightPanel === "lyrics"}
-                aria-label="Lyrics"
-                title="Lyrics"
-                className={`press grid size-8 place-items-center rounded-full transition-colors hover:bg-white/10 ${
-                  rightPanel === "lyrics" ? "bg-white/15 text-[var(--tint-text)]" : "text-white/80 hover:text-white"
-                }`}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                  <path d="M9 10h.01M14 10h.01" strokeWidth="3" />
+            <button
+              type="button"
+              onClick={() => setVolumeOpen((v) => !v)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                toggleMute();
+              }}
+              aria-expanded={volumeOpen}
+              aria-label={volumeOpen ? "Collapse volume slider" : t("player.volume")}
+              title={`${t("player.volume")} (${Math.round(volume * 100)}%)`}
+              className={`press grid size-8 shrink-0 place-items-center rounded-full transition-colors hover:bg-white/15 ${
+                volume <= 0.005
+                  ? "text-[var(--danger)]"
+                  : volumeOpen
+                    ? "bg-white/15 text-white"
+                    : "text-white/85 hover:text-white"
+              }`}
+            >
+              {volume <= 0.005 ? (
+                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <line x1="23" y1="9" x2="17" y2="15" />
+                  <line x1="17" y1="9" x2="23" y2="15" />
                 </svg>
-              </button>
-
-              <button
-                onClick={() => onToggleRightPanel("queue")}
-                aria-pressed={rightPanel === "queue"}
-                aria-label="Playing Next Queue"
-                title="Playing Next"
-                className={`press grid size-8 place-items-center rounded-full transition-colors hover:bg-white/10 ${
-                  rightPanel === "queue" ? "bg-white/15 text-[#0a84ff]" : "text-white/80 hover:text-white"
-                }`}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                  <line x1="9" y1="6" x2="20" y2="6" />
-                  <line x1="9" y1="12" x2="20" y2="12" />
-                  <line x1="9" y1="18" x2="20" y2="18" />
-                  <circle cx="4.5" cy="6" r="1.2" fill="currentColor" stroke="none" />
-                  <circle cx="4.5" cy="12" r="1.2" fill="currentColor" stroke="none" />
-                  <circle cx="4.5" cy="18" r="1.2" fill="currentColor" stroke="none" />
+              ) : (
+                <svg className="size-4" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
                 </svg>
-              </button>
+              )}
+            </button>
+          </div>
 
-              <button
-                onClick={() => setVolumeOpen(true)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  toggleMute();
-                }}
-                aria-expanded={volumeOpen}
-                aria-label={t("player.volume")}
-                title={`${t("player.volume")} (${Math.round(volume * 100)}%)`}
-                className={`press grid size-8 place-items-center rounded-full transition-colors hover:bg-white/10 ${
-                  volume <= 0.005 ? "text-[var(--danger)]" : "text-white/85 hover:text-white"
-                }`}
-              >
-                {volume <= 0.005 ? (
-                  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                    <line x1="23" y1="9" x2="17" y2="15" />
-                    <line x1="17" y1="9" x2="23" y2="15" />
-                  </svg>
-                ) : (
-                  <svg className="size-4" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M11 5L6 9H2v6h4l5 4V5zm4.54 3.46a5 5 0 0 1 0 7.07l1.41 1.41a7 7 0 0 0 0-9.9l-1.41 1.42z" />
-                  </svg>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => toggleBarCollapsed(true)}
-                aria-label={t("player.collapseBar")}
-                title={t("player.collapseBar")}
-                className="press grid size-7 place-items-center rounded-full text-white/50 transition-colors hover:bg-white/10 hover:text-white"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            onClick={() => toggleBarCollapsed(true)}
+            aria-label={t("player.collapseBar")}
+            title={t("player.collapseBar")}
+            className="press grid size-7 shrink-0 place-items-center rounded-full text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </button>
         </div>
       </div>
       </div>

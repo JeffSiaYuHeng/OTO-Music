@@ -1,6 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import {
+  Browsers,
+  CloudArrowDown,
+  Devices,
+  ShieldCheck,
+  SignOut,
+  SlidersHorizontal,
+  SpeakerHigh,
+  Translate,
+  UserCircle,
+} from '@phosphor-icons/react';
 import { fmtBytes, setAccessKey } from '@/lib/client';
 import { useLanguage } from '@/lib/i18n';
 import { usePwaInstall } from '@/lib/pwa-install';
@@ -412,13 +423,13 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
   }
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col overflow-hidden" aria-label="Account">
+    <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-base" aria-label="Account">
       <header
-        className="shrink-0 border-b border-[var(--sep)] px-4 pb-3 md:px-6"
+        className="shrink-0 border-b border-white/[0.07] bg-base/80 px-4 pb-4 backdrop-blur-xl md:px-6"
         style={{ paddingTop: 'calc(env(safe-area-inset-top) + var(--space-4))' }}
       >
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
+        <div className="mx-auto flex w-full max-w-[780px] items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3.5">
             {onBack && (
               <button
                 type="button"
@@ -431,8 +442,11 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
                 </svg>
               </button>
             )}
+            <div className="grid size-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[var(--tint)] to-[#ff5e62] text-[16px] font-bold text-white shadow-[0_6px_18px_rgba(250,35,59,0.28)]">
+              {(user?.displayName || 'O').slice(0, 1).toUpperCase()}
+            </div>
             <div className="min-w-0">
-              <h1 className="t-title-1 truncate font-bold">{user ? user.displayName : 'Account'}</h1>
+              <h1 className="t-title-1 truncate font-bold tracking-tight">{user ? user.displayName : 'Account'}</h1>
               <p className="t-caption mt-0.5 truncate text-label-3">
                 {user
                   ? `@${user.username} · ${user.role === 'admin' ? 'Admin' : 'Member'} · Isolated library`
@@ -443,46 +457,52 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
             </div>
           </div>
           {user && (
-            <span className="rounded-full bg-[color-mix(in_srgb,var(--tint)_16%,transparent)] px-2.5 py-1 t-caption-2 font-semibold text-accent-text">
+            <span className="shrink-0 rounded-full border border-[color-mix(in_srgb,var(--tint)_30%,transparent)] bg-[color-mix(in_srgb,var(--tint)_14%,transparent)] px-3 py-1 t-caption-2 font-semibold text-accent-text">
               {user.role === 'admin' ? 'Admin' : 'Personal'}
             </span>
           )}
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto scrollbar-thin px-4 py-4 pb-32 md:px-6">
+      <div className="flex-1 overflow-y-auto scrollbar-thin px-4 py-5 pb-36 md:px-6 md:py-6">
+        <div className="mx-auto w-full max-w-[780px] space-y-4">
         {message && (
-          <p className="t-caption mb-3 rounded-[var(--r-sm)] bg-[color-mix(in_srgb,var(--success)_12%,transparent)] px-3 py-2 text-[var(--success)]">
+          <p className="t-caption rounded-[14px] border border-[color-mix(in_srgb,var(--success)_30%,transparent)] bg-[color-mix(in_srgb,var(--success)_12%,transparent)] px-4 py-2.5 text-[var(--success)]">
             {message}
           </p>
         )}
         {error && (
           <p
             role="alert"
-            className="t-caption mb-3 rounded-[var(--r-sm)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] px-3 py-2 text-[var(--danger)]"
+            className="t-caption rounded-[14px] border border-[color-mix(in_srgb,var(--danger)_30%,transparent)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] px-4 py-2.5 text-[var(--danger)]"
           >
             {error}
           </p>
         )}
 
         {/* Playback Crossfade Setting */}
-        <div className="mb-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
+        <div className="rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.18)]">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="t-title-3 font-semibold">Crossfade</h2>
-              <p className="t-caption mt-0.5 text-label-3">
-                Smoothly blend the end of one song into the next (foreground playback)
-              </p>
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-[color-mix(in_srgb,var(--tint)_16%,transparent)] text-[var(--tint-text)]">
+                <SlidersHorizontal weight="light" className="size-[18px]" aria-hidden />
+              </div>
+              <div className="min-w-0">
+                <h2 className="t-title-3 font-semibold">Crossfade</h2>
+                <p className="t-caption mt-0.5 text-label-3">
+                  Smoothly blend the end of one song into the next (foreground playback)
+                </p>
+              </div>
             </div>
-            <div className="inline-flex rounded-full bg-surface-2 p-1">
+            <div className="inline-flex rounded-full border border-white/[0.08] bg-white/[0.05] p-1">
               {[0, 3, 5].map((sec) => (
                 <button
                   key={sec}
                   type="button"
                   onClick={() => updateCrossfade(sec)}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                  className={`rounded-full px-3.5 py-1 text-xs font-semibold transition-all ${
                     crossfadeSec === sec
-                      ? 'bg-[var(--tint)] text-white'
+                      ? 'bg-[var(--tint)] text-white shadow-sm'
                       : 'text-label-2 hover:text-label'
                   }`}
                 >
@@ -494,7 +514,7 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
         </div>
 
         {/* PWA One-Click App Install Card */}
-        <div className="mb-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
+        <div className="rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.18)]">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-1 items-center gap-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -530,13 +550,18 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
         </div>
 
         {/* Offline Listening & Local Storage Management Card */}
-        <div className="mb-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
+        <div className="rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.18)]">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <h2 className="t-title-3 font-semibold">{t("offline.cardTitle")}</h2>
-              <p className="t-caption mt-0.5 text-label-3">{t("offline.cardDesc")}</p>
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <div className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-emerald-500/15 text-emerald-400">
+                <CloudArrowDown weight="light" className="size-[18px]" aria-hidden />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="t-title-3 font-semibold">{t("offline.cardTitle")}</h2>
+                <p className="t-caption mt-0.5 text-label-3">{t("offline.cardDesc")}</p>
+              </div>
             </div>
-            <span className="tabular shrink-0 rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-label">
+            <span className="tabular shrink-0 rounded-full border border-white/[0.08] bg-white/[0.05] px-3 py-1 text-xs font-semibold text-label">
               {offlineStats.totalBytes > 0 ? fmtBytes(offlineStats.totalBytes) : "0 MB"}
             </span>
           </div>
@@ -604,11 +629,18 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
         </div>
 
         {/* Preferences / Language Section */}
-        <div className="mb-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
-          <h2 className="t-title-3 font-semibold">{t("settings.preferences")}</h2>
-          <p className="t-caption mt-0.5 text-label-3">
-            {t("settings.languageDesc")}
-          </p>
+        <div className="rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.18)]">
+          <div className="flex items-center gap-3">
+            <div className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-sky-500/15 text-sky-400">
+              <Translate weight="light" className="size-[18px]" aria-hidden />
+            </div>
+            <div>
+              <h2 className="t-title-3 font-semibold">{t("settings.preferences")}</h2>
+              <p className="t-caption mt-0.5 text-label-3">
+                {t("settings.languageDesc")}
+              </p>
+            </div>
+          </div>
 
           <div className="mt-3">
             <span className="t-caption mb-1.5 block font-medium text-label-2">
@@ -668,15 +700,20 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
 
         {/* Admin Section: User Management & First-Time Invite Links */}
         {user?.role === 'admin' && (
-          <div className="mb-4 rounded-[var(--r-lg)] border border-[color-mix(in_srgb,var(--tint)_35%,var(--sep))] bg-surface p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="t-title-3 font-semibold">Admin · User Management</h2>
-                <p className="t-caption mt-0.5 text-label-3">
-                  Send a one-time invite URL so someone can set their own password and get a private library where they can download songs.
-                </p>
+          <div className="rounded-[20px] border border-[color-mix(in_srgb,var(--tint)_35%,rgba(255,255,255,0.08))] bg-white/[0.035] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.18)]">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-[color-mix(in_srgb,var(--tint)_16%,transparent)] text-[var(--tint-text)]">
+                  <ShieldCheck weight="light" className="size-[18px]" aria-hidden />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="t-title-3 font-semibold">Admin · User Management</h2>
+                  <p className="t-caption mt-0.5 text-label-3">
+                    Send a one-time invite URL so someone can set their own password and get a private library where they can download songs.
+                  </p>
+                </div>
               </div>
-              <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--tint)_16%,transparent)] px-2 py-0.5 t-caption-2 font-semibold text-accent-text">
+              <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--tint)_16%,transparent)] px-2.5 py-0.5 t-caption-2 font-semibold text-accent-text">
                 Admin
               </span>
             </div>
@@ -854,8 +891,13 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
 
         {/* Own account credentials */}
         {user && (
-          <form onSubmit={(e) => void saveAccount(e)} className="rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
-            <h2 className="t-title-3 font-semibold">{t("settings.loginAndPassword")}</h2>
+          <form onSubmit={(e) => void saveAccount(e)} className="rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.18)]">
+            <div className="flex items-center gap-3">
+              <div className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-violet-500/15 text-violet-400">
+                <UserCircle weight="light" className="size-[18px]" aria-hidden />
+              </div>
+              <h2 className="t-title-3 font-semibold">{t("settings.loginAndPassword")}</h2>
+            </div>
             {!user.hasPassword && (
               <p className="t-caption mt-1 text-[var(--warning)]">
                 Set a username and password so you can sign in cleanly without the access token.
@@ -919,8 +961,13 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
         )}
 
         {/* This device */}
-        <div className="mt-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
-          <h2 className="t-title-3 font-semibold">{t("settings.thisDevice")}</h2>
+        <div className="rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.18)]">
+          <div className="flex items-center gap-3">
+            <div className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-amber-500/15 text-amber-400">
+              <Devices weight="light" className="size-[18px]" aria-hidden />
+            </div>
+            <h2 className="t-title-3 font-semibold">{t("settings.thisDevice")}</h2>
+          </div>
           {me ? (
             <>
               <p className="t-caption mt-1 text-label-3">
@@ -956,8 +1003,13 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
         </div>
 
         {/* Playback output */}
-        <div className="mt-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
-          <h2 className="t-title-3 font-semibold">{t("settings.playbackOutput")}</h2>
+        <div className="rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.18)]">
+          <div className="flex items-center gap-3">
+            <div className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-indigo-500/15 text-indigo-400">
+              <SpeakerHigh weight="light" className="size-[18px]" aria-hidden />
+            </div>
+            <h2 className="t-title-3 font-semibold">{t("settings.playbackOutput")}</h2>
+          </div>
           {devices.length === 0 ? (
             <p className="t-caption mt-2 text-label-3">No other devices are connected.</p>
           ) : (
@@ -982,11 +1034,18 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
         </div>
 
         {/* Signed-in browsers */}
-        <div className="mt-4 rounded-[var(--r-lg)] border border-[var(--sep)] bg-surface p-4">
-          <h2 className="t-title-3 font-semibold">{t("settings.signedInBrowsers")}</h2>
-          <p className="t-caption mt-1 text-label-3">
-            {t("settings.sessionsDesc")}
-          </p>
+        <div className="rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.18)]">
+          <div className="flex items-center gap-3">
+            <div className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-cyan-500/15 text-cyan-400">
+              <Browsers weight="light" className="size-[18px]" aria-hidden />
+            </div>
+            <div>
+              <h2 className="t-title-3 font-semibold">{t("settings.signedInBrowsers")}</h2>
+              <p className="t-caption mt-0.5 text-label-3">
+                {t("settings.sessionsDesc")}
+              </p>
+            </div>
+          </div>
           {profiles.length === 0 ? (
             <p className="t-caption mt-2 text-label-3">None.</p>
           ) : (
@@ -1027,11 +1086,13 @@ export default function ProfileView({ onBack }: { onBack?: () => void }) {
         {authRequired && (me || user) && (
           <button
             onClick={() => void signOut()}
-            className="press t-body mt-6 w-full rounded-[var(--r-md)] border border-[color-mix(in_srgb,var(--danger)_45%,transparent)] py-2.5 font-semibold text-[var(--danger)]"
+            className="press t-body flex w-full items-center justify-center gap-2 rounded-[16px] border border-[color-mix(in_srgb,var(--danger)_40%,transparent)] bg-[color-mix(in_srgb,var(--danger)_8%,transparent)] py-3 font-semibold text-[var(--danger)] transition-colors hover:bg-[color-mix(in_srgb,var(--danger)_15%,transparent)]"
           >
-            {t("settings.signOut")}
+            <SignOut weight="light" className="size-[18px]" aria-hidden />
+            <span>{t("settings.signOut")}</span>
           </button>
         )}
+        </div>
       </div>
     </section>
   );

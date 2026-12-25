@@ -8,7 +8,7 @@ interface TiltCoverProps {
   style?: CSSProperties;
   /** Resting scale (e.g. 0.82 when paused in FullscreenPlayer, 1 otherwise). */
   baseScale?: number;
-  /** Scale multiplier when hovered (defaults to 1.055). */
+  /** Scale multiplier when hovered (defaults to 1, no zoom). */
   hoverScale?: number;
   /** Maximum tilt angle in degrees (defaults to 7). */
   maxTilt?: number;
@@ -23,7 +23,7 @@ export default function TiltCover({
   className = "",
   style,
   baseScale = 1,
-  hoverScale = 1.055,
+  hoverScale = 1,
   maxTilt = 7,
 }: TiltCoverProps) {
   const ref = useRef<HTMLDivElement | null>(null);

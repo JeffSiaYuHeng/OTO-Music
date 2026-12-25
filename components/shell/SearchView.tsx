@@ -305,42 +305,10 @@ function SearchView({
     return { artists: matchedArtists, albums: matchedAlbums, songs: matchedSongs };
   }, [trimmed, artists, albums, songs]);
 
-  // Debounced online search when in OTO Music scope
+  // Library-only search: online catalog discovery lives in DownloadView (Add Music)
   useEffect(() => {
-    if (scope !== "online" || !trimmed) {
-      setSearchingOnline(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      setSearchingOnline(true);
-      try {
-        const key = getAccessKey();
-        const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
-          signal: controller.signal,
-          credentials: "same-origin",
-          headers: key ? { "x-oto-key": key } : undefined,
-        });
-        if (!res.ok) throw new Error("Search failed");
-        const data = (await res.json()) as { results?: OnlineResult[] };
-        setOnlineResults(data.results ?? []);
-        setOnlineSearchedQuery(trimmed);
-      } catch (err) {
-        if ((err as Error).name !== "AbortError") {
-          setOnlineResults([]);
-          setOnlineSearchedQuery(trimmed);
-        }
-      } finally {
-        if (!controller.signal.aborted) setSearchingOnline(false);
-      }
-    }, 280);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [scope, trimmed]);
+    setSearchingOnline(false);
+  }, [trimmed]);
 
   function pushRecent(entry: RecentEntry) {
     setRecents((prev) => {
@@ -508,8 +476,6 @@ function SearchView({
         const local = songByNormKey.get(`${normalizeMatch(entry.artist)}::${normalizeMatch(entry.title)}`);
         if (local) {
           items.push({ kind: "song", song: local });
-        } else {
-          items.push({ kind: "online", entry });
         }
       }
     }
@@ -611,43 +577,6 @@ function SearchView({
               </svg>
             </button>
           </div>
-
-          {/* Row 2: Apple Music style 2-segment dark-glass pill toggle */}
-          <div
-            role="tablist"
-            aria-label="Search scope"
-            className="relative mt-3 grid h-[38px] grid-cols-2 rounded-full border border-white/[0.14] bg-white/[0.11] p-[3px]"
-          >
-            <span
-              aria-hidden
-              className="pointer-events-none absolute inset-y-[3px] left-[3px] w-[calc(50%-3px)] rounded-full border border-white/[0.08] bg-[#141416] shadow-[0_2px_10px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] transition-transform duration-200 ease-out"
-              style={{
-                transform: scope === "online" ? "translateX(0%)" : "translateX(100%)",
-              }}
-            />
-            <button
-              type="button"
-              role="tab"
-              aria-selected={scope === "online"}
-              onClick={() => onScopeChange("online")}
-              className={`relative z-10 rounded-full text-[14px] font-semibold tracking-[-0.01em] transition-colors ${
-                scope === "online" ? "text-white" : "text-white/70 hover:text-white/90"
-              }`}
-            >
-              {t("search.scopeOnline")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={scope === "library"}
-              onClick={() => onScopeChange("library")}
-              className={`relative z-10 rounded-full text-[14px] font-semibold tracking-[-0.01em] transition-colors ${
-                scope === "library" ? "text-white" : "text-white/70 hover:text-white/90"
-              }`}
-            >
-              {t("search.scopeLibrary")}
-            </button>
-          </div>
         </div>
       </div>
 
@@ -677,9 +606,7 @@ function SearchView({
                   <div className="px-6 py-16 text-center">
                     <p className="text-[15px] font-medium text-white/50">{t("search.noRecents")}</p>
                     <p className="mt-1.5 text-[13px] text-white/35">
-                      {scope === "library"
-                        ? t("search.libraryPrompt")
-                        : t("search.prompt")}
+                      {t("search.libraryPrompt")}
                     </p>
                   </div>
                 ) : (
@@ -775,24 +702,26 @@ function SearchView({
                 )}
               </div>
             </div>
-          ) : scope === "library" ? (
-            /* Typing in Library */
+          ) : (
+            /* Typing in Library (library-only search) */
             <div className="border-t border-white/[0.11]">
               {totalLibraryCount === 0 ? (
                 <div className="px-6 py-16 text-center">
                   <p className="text-[16px] font-semibold text-white/80">
-                    No Results in Library
+                    {t("search.noLibraryResults")}
                   </p>
                   <p className="mt-1 text-[13.5px] text-white/45">
-                    Try searching OTO Music to find and download “{trimmed}”.
+                    {t("search.addHint", { query: trimmed })}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => onScopeChange("online")}
-                    className="press mt-5 inline-flex items-center gap-1.5 rounded-full bg-[var(--tint)] px-5 py-2.5 text-[14px] font-semibold text-white shadow-sm"
-                  >
-                    Search OTO Music
-                  </button>
+                  {onOpenDownload && (
+                    <button
+                      type="button"
+                      onClick={onOpenDownload}
+                      className="press mt-5 inline-flex items-center gap-1.5 rounded-full bg-[var(--tint)] px-5 py-2.5 text-[14px] font-semibold text-white shadow-sm hover:brightness-110"
+                    >
+                      {t("search.goToAdd")}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <ul role="list">
@@ -841,189 +770,6 @@ function SearchView({
                     />
                   ))}
                 </ul>
-              )}
-            </div>
-          ) : (
-            /* Typing in OTO Music (online catalog) */
-            <div className="border-t border-white/[0.11]">
-              {activeTasksCount > 0 && onOpenDownload && (
-                <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-white/[0.03] px-4 py-2 text-[12px] md:px-6">
-                  <span className="flex items-center gap-2 text-white/75">
-                    <span className="size-2 animate-pulse rounded-full bg-[var(--tint)]" />
-                    {activeTasksCount === 1
-                      ? t("dl.inProgressSingle")
-                      : t("dl.inProgress", { count: activeTasksCount })}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={onOpenDownload}
-                    className="press font-semibold text-[var(--tint-text)] hover:underline"
-                  >
-                    {t("search.viewProgress")} →
-                  </button>
-                </div>
-              )}
-              {searchingOnline ? (
-                <div className="divide-y divide-white/[0.08]">
-                  {Array.from({ length: 6 }).map((_, i) => (
-                    <div key={i} className="flex items-center py-2.5 pl-[26px] pr-4 md:pr-7">
-                      <div className="size-[54px] shrink-0 animate-pulse rounded-[8px] bg-white/[0.08]" />
-                      <div className="ml-3.5 min-w-0 flex-1 space-y-2">
-                        <div className="h-4 w-44 animate-pulse rounded bg-white/[0.09]" />
-                        <div className="h-3 w-28 animate-pulse rounded bg-white/[0.06]" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : onlineResults.length === 0 && onlineSearchedQuery === trimmed ? (
-                <div className="px-6 py-16 text-center">
-                  <p className="text-[16px] font-semibold text-white/80">
-                    {t("search.noResults", { query: trimmed })}
-                  </p>
-                  <p className="mt-1.5 text-[13.5px] text-white/45">
-                    {t("search.noResultsHint")}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSourcePickerItem({
-                        id: `direct-${trimmed}`,
-                        title: trimmed,
-                        artist: "",
-                        album: "",
-                        coverUrl: "",
-                        query: trimmed,
-                        previewUrl: "",
-                      })
-                    }
-                    className="press mt-5 inline-flex items-center gap-2 rounded-full bg-[var(--tint)] px-4 py-2 text-[13px] font-semibold text-white hover:brightness-110"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                      <circle cx="11" cy="11" r="7" />
-                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                    </svg>
-                    <span>{t("search.searchSourcesBtn")}</span>
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <ul role="list">
-                    {onlineResults.map((item) => {
-                      const localSong = findLocalForOnline(item);
-                      const inLib = Boolean(localSong || item.inLibrary);
-                      const dlState = queuedIds[item.id];
-                      const matchedTask = taskByQuery.get(normalizeMatch(item.query));
-                      const isItemPreviewing = !localSong && previewSnap.id === item.id;
-                      const isItemLoading = isItemPreviewing && previewSnap.status === "loading";
-                      return (
-                        <SearchRow
-                          key={`online-${item.id}`}
-                          starred={localSong ? favoriteIds.has(localSong.id) : false}
-                          coverUrl={localSong?.coverUrl || item.coverUrl}
-                          title={item.title}
-                          subtitle={`Song · ${item.artist}`}
-                          active={localSong ? currentId === localSong.id : false}
-                          playing={localSong ? currentId === localSong.id && playing : false}
-                          canPreview={!localSong && Boolean(item.previewUrl)}
-                          previewing={isItemPreviewing}
-                          previewLoading={isItemLoading}
-                          previewProgress={isItemPreviewing ? previewSnap.progress : 0}
-                          previewText={isItemLoading ? t("dl.previewLoading") : t("search.previewing")}
-                          onSwipePlayNext={localSong ? () => onPlayNext(localSong) : undefined}
-                          swipeLabel={t("track.playNext")}
-                          onClick={() => {
-                            if (localSong) {
-                              handleSelectSong(localSong);
-                            } else {
-                              pushRecent({
-                                kind: "online",
-                                id: item.id,
-                                title: item.title,
-                                artist: item.artist,
-                                album: item.album,
-                                coverUrl: item.coverUrl,
-                                query: item.query,
-                                previewUrl: item.previewUrl,
-                                ts: Date.now(),
-                              });
-                              togglePreview(item);
-                            }
-                          }}
-                          right={
-                            localSong ? (
-                              <MoreButton
-                                label={`More actions for ${localSong.title}`}
-                                onClick={() => {
-                                  setShowPlaylistPicker(false);
-                                  setMenuSong(localSong);
-                                }}
-                              />
-                            ) : inLib ? (
-                              <span
-                                title={t("search.inLibrary")}
-                                className="grid size-8 place-items-center text-[var(--success)]"
-                              >
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                                  <polyline points="20 6 9 17 4 12" />
-                                </svg>
-                              </span>
-                            ) : (
-                              <OnlineActionButton
-                                state={dlState}
-                                task={matchedTask}
-                                hasPreview={Boolean(item.previewUrl)}
-                                isPreviewing={isItemPreviewing}
-                                isLoadingPreview={isItemLoading}
-                                previewLabel={t("dl.previewBtn")}
-                                stopLabel={t("dl.stopPreviewBtn")}
-                                onPreview={() => {
-                                  pushRecent({
-                                    kind: "online",
-                                    id: item.id,
-                                    title: item.title,
-                                    artist: item.artist,
-                                    album: item.album,
-                                    coverUrl: item.coverUrl,
-                                    query: item.query,
-                                    previewUrl: item.previewUrl,
-                                    ts: Date.now(),
-                                  });
-                                  togglePreview(item);
-                                }}
-                                onChooseSource={() => setSourcePickerItem(item)}
-                                chooseSourceLabel={t("dl.chooseSource")}
-                                addLabel={t("dl.downloadBtn")}
-                                onAdd={() => void enqueueOnline(item)}
-                              />
-                            )
-                          }
-                        />
-                      );
-                    })}
-                  </ul>
-                  {onlineResults.length > 0 && trimmed.length >= 2 && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] px-4 py-4 text-[12.5px] text-white/50 md:px-6">
-                      <span>{t("search.moreSourcesHint")}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSourcePickerItem({
-                            id: `direct-${trimmed}`,
-                            title: trimmed,
-                            artist: "",
-                            album: "",
-                            coverUrl: "",
-                            query: trimmed,
-                            previewUrl: "",
-                          })
-                        }
-                        className="press inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1.5 text-[12px] font-medium text-white/85 hover:bg-white/[0.14]"
-                      >
-                        {t("search.searchSourcesBtn")}
-                      </button>
-                    </div>
-                  )}
-                </>
               )}
             </div>
           )}

@@ -390,7 +390,7 @@ function HomeView({
                 className="pointer-events-none absolute -left-4 top-1/2 size-24 -translate-y-1/2 rounded-full opacity-55 blur-2xl transition-opacity duration-200 group-hover:opacity-90"
                 style={{ background: "var(--tile-accent)" }}
               />
-              <div className="relative z-10 size-[42px] shrink-0 overflow-hidden rounded-[10px] bg-surface-2 shadow-[0_4px_12px_rgba(0,0,0,0.28)] transition-transform duration-200 group-hover:scale-[1.07]">
+              <div className="relative z-10 size-[42px] shrink-0 overflow-hidden rounded-[10px] bg-surface-2 shadow-[0_4px_12px_rgba(0,0,0,0.28)]">
                 {tile.icon}
               </div>
               <div className="relative z-10 min-w-0 flex-1">
@@ -432,7 +432,7 @@ function HomeView({
                   style={{ ["--i" as string]: Math.min(idx, 12), scrollSnapAlign: "start" }}
                   className="press group w-[144px] shrink-0 text-left sm:w-[158px]"
                 >
-                  <TiltCover hoverScale={1.06} maxTilt={7} className="aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
+                  <TiltCover hoverScale={1} maxTilt={7} className="aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
                     {song.coverUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -476,7 +476,7 @@ function HomeView({
                   style={{ ["--i" as string]: Math.min(idx, 12), scrollSnapAlign: "start" }}
                   className="press group w-[144px] shrink-0 text-left sm:w-[158px]"
                 >
-                  <TiltCover hoverScale={1.06} maxTilt={7} className="aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
+                  <TiltCover hoverScale={1} maxTilt={7} className="aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
                     {song.coverUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -523,7 +523,7 @@ function HomeView({
                   onClick={() => onOpenGroup(group)}
                   className="press block w-full text-left"
                 >
-                  <TiltCover hoverScale={1.06} maxTilt={7} className="aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
+                  <TiltCover hoverScale={1} maxTilt={7} className="aspect-square w-full overflow-hidden rounded-[12px] bg-surface shadow-[0_8px_20px_rgb(0_0_0/0.35)]">
                     {group.coverUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -575,7 +575,7 @@ function HomeView({
                       alt=""
                       loading="lazy"
                       decoding="async"
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.08]"
+                      className="h-full w-full object-cover"
                     />
                   ) : (
                     <div className="grid h-full w-full place-items-center text-2xl font-semibold text-label-3">
