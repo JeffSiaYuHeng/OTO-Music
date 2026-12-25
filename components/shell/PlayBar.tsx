@@ -1534,7 +1534,7 @@ export default function PlayBar({
 
           {/* Which device is producing sound. Hidden until a second device
               connects, so a single-device user never sees it. */}
-          {devices.length > 1 && (
+          {devices.length > 0 && (
             <DevicePicker
               devices={devices}
               activeId={activeId}

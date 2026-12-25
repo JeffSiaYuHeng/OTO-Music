@@ -1845,7 +1845,7 @@ export default function FullscreenPlayer({
         </div>
 
         <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/30 p-1 backdrop-blur-2xl">
-          {devices.length > 1 && (
+          {devices.length > 0 && (
             <DevicePicker
               devices={devices}
               activeId={activeId}
