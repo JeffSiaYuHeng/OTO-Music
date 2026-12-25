@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { checkAuth } from "@/src/core/auth";
 import { getUserScope } from "@/src/core/users";
 import { safeJoin } from "@/src/core/path-guard";
-import { artistVariants, stripVersionNoise } from "@/src/library/order";
+import {
+  buildArtistCandidates,
+  cleanTitleForSearch,
+  isDistinctiveTitle,
+  scoreLyricCandidate,
+} from "@/src/library/lyrics-match";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -15,6 +20,7 @@ interface LyricLine {
 }
 
 interface LyricsPayload {
+  v?: number;
   synced: boolean;
   lines: LyricLine[];
   plain: string;
@@ -22,6 +28,7 @@ interface LyricsPayload {
   cachedAt?: number;
 }
 
+const LYRICS_CACHE_VERSION = 2;
 const CACHE_DIR = path.join(process.cwd(), ".cache", "lyrics");
 const NEGATIVE_CACHE_TTL_MS = 10 * 60 * 1000; // Retry misses after 10 minutes instead of caching forever
 
@@ -49,71 +56,6 @@ function toPlainLines(plain: string): LyricLine[] {
     .map((t) => t.trim())
     .filter(Boolean)
     .map((text, idx) => ({ time: idx * 4, text }));
-}
-
-function norm(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, "");
-}
-
-function cleanTitleForSearch(raw: string): string {
-  let out = stripVersionNoise(raw);
-  // Strip trailing "feat. X" / "ft. X"
-  out = out.replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.+$/i, "").trim();
-  // Strip any remaining full-width or ASCII brackets like （重制版） / (Live)
-  out = out.replace(/[（(【\[][^）)】\]]*[）)】\]]/g, " ").replace(/\s+/g, " ").trim();
-  return out || raw.trim();
-}
-
-function buildArtistCandidates(rawArtist: string): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  const push = (v: string) => {
-    const t = v.trim();
-    if (!t || t.toLowerCase() === "unknown artist") return;
-    const k = t.toLowerCase();
-    if (seen.has(k)) return;
-    seen.add(k);
-    out.push(t);
-  };
-
-  push(rawArtist);
-  // Split collaborations on &, /, ,, 、, ×, feat., ft.
-  for (const part of rawArtist.split(/\s*(?:&|,|\/|、|×|\bfeat\.?\b|\bft\.?\b|\bwith\b|\bx\b)\s*/i)) {
-    push(part);
-  }
-  for (const v of artistVariants(rawArtist)) {
-    push(v);
-  }
-  // If an artist name mixes Latin + CJK (e.g. "Cheer Chen 陳綺貞" or "?te 壞特"), also try CJK-only & Latin-only halves
-  const cjkOnly = rawArtist.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]+/g)?.join(" ");
-  if (cjkOnly) push(cjkOnly);
-  const latinOnly = rawArtist.match(/[A-Za-z][A-Za-z0-9' .-]{1,}/g)?.join(" ").trim();
-  if (latinOnly && latinOnly.length >= 2) push(latinOnly);
-
-  return out.slice(0, 6);
-}
-
-function isDistinctiveTitle(title: string): boolean {
-  const n = norm(title);
-  const hasCjk = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(n);
-  return hasCjk ? n.length >= 2 : n.length >= 4;
-}
-
-function titleMatches(candidateTitle: string, targetTitle: string): boolean {
-  const a = norm(cleanTitleForSearch(candidateTitle));
-  const b = norm(cleanTitleForSearch(targetTitle));
-  if (!a || !b) return false;
-  return a === b || a.includes(b) || b.includes(a);
-}
-
-function artistMatchesAny(candidateArtist: string, artistCandidates: string[]): boolean {
-  const cand = norm(candidateArtist);
-  if (!cand) return false;
-  for (const a of artistCandidates) {
-    const na = norm(a);
-    if (na.length >= 2 && (cand.includes(na) || na.includes(cand))) return true;
-  }
-  return false;
 }
 
 async function readLocalLrc(userId: string | undefined, songId: string): Promise<LyricsPayload | null> {
@@ -150,33 +92,24 @@ function pickBestLrclib(
   cleanTitle: string,
   artistCandidates: string[],
   duration: number,
-  requireArtistOrCloseDuration: boolean,
+  strictTitleOnly: boolean,
 ): LyricsPayload | null {
   if (!Array.isArray(list) || list.length === 0) return null;
 
   const scored: Array<{ item: LrclibRecord; score: number }> = [];
   for (const item of list) {
     if (!item.syncedLyrics && !item.plainLyrics) continue;
-    const tMatch = item.trackName ? titleMatches(item.trackName, cleanTitle) : false;
-    const aMatch = item.artistName ? artistMatchesAny(item.artistName, artistCandidates) : false;
-    const durDiff = duration > 0 && item.duration ? Math.abs(item.duration - duration) : null;
-
-    if (requireArtistOrCloseDuration) {
-      if (!tMatch) continue;
-      if (!aMatch && (durDiff === null || durDiff > 18)) continue;
-    }
-
-    let score = 0;
-    if (item.syncedLyrics) score += 40;
-    if (tMatch) score += 30;
-    if (aMatch) score += 35;
-    if (durDiff !== null) {
-      if (durDiff <= 3) score += 30;
-      else if (durDiff <= 8) score += 18;
-      else if (durDiff <= 18) score += 8;
-      else score -= 20;
-    }
-    scored.push({ item, score });
+    const score = scoreLyricCandidate({
+      candidateTitle: item.trackName,
+      candidateArtist: item.artistName,
+      candidateDurationSec: item.duration,
+      hasSynced: Boolean(item.syncedLyrics),
+      targetCleanTitle: cleanTitle,
+      artistCandidates,
+      targetDurationSec: duration,
+      strictTitleOnly,
+    });
+    if (score >= 0) scored.push({ item, score });
   }
 
   if (scored.length === 0) return null;
@@ -334,27 +267,19 @@ async function fetchFromNetease(
 
       const ranked: Array<{ id: number; score: number }> = [];
       for (const s of songs) {
-        const tMatch = s.name ? titleMatches(s.name, cleanTitle) : false;
         const artistsJoined = (s.ar ?? []).map((x) => x.name ?? "").join(" ");
-        const aMatch = artistMatchesAny(artistsJoined, artistCandidates);
         const durSec = s.dt ? s.dt / 1000 : 0;
-        const durDiff = duration > 0 && durSec > 0 ? Math.abs(durSec - duration) : null;
-
-        if (strict) {
-          if (!tMatch) continue;
-          if (!aMatch && (durDiff === null || durDiff > 20)) continue;
-        }
-
-        let score = 0;
-        if (tMatch) score += 35;
-        if (aMatch) score += 40;
-        if (durDiff !== null) {
-          if (durDiff <= 3) score += 30;
-          else if (durDiff <= 10) score += 16;
-          else if (durDiff <= 20) score += 6;
-          else score -= 20;
-        }
-        ranked.push({ id: s.id, score });
+        const score = scoreLyricCandidate({
+          candidateTitle: s.name,
+          candidateArtist: artistsJoined,
+          candidateDurationSec: durSec,
+          hasSynced: true,
+          targetCleanTitle: cleanTitle,
+          artistCandidates,
+          targetDurationSec: duration,
+          strictTitleOnly: strict,
+        });
+        if (score >= 0) ranked.push({ id: s.id, score });
       }
 
       ranked.sort((a, b) => b.score - a.score);
@@ -395,7 +320,7 @@ export async function GET(req: Request) {
     try {
       const cached = await fs.readFile(cacheFile, "utf-8");
       const parsed = JSON.parse(cached) as LyricsPayload;
-      if (parsed && Array.isArray(parsed.lines)) {
+      if (parsed && parsed.v === LYRICS_CACHE_VERSION && Array.isArray(parsed.lines)) {
         if (parsed.lines.length > 0) {
           return NextResponse.json(parsed);
         }
@@ -419,7 +344,11 @@ export async function GET(req: Request) {
 
   try {
     await fs.mkdir(CACHE_DIR, { recursive: true });
-    await fs.writeFile(cacheFile, JSON.stringify({ ...result, cachedAt: Date.now() }), "utf-8");
+    await fs.writeFile(
+      cacheFile,
+      JSON.stringify({ ...result, v: LYRICS_CACHE_VERSION, cachedAt: Date.now() }),
+      "utf-8",
+    );
   } catch {
     /* ignore cache write failure */
   }
