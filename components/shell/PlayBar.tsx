@@ -1156,15 +1156,11 @@ export default function PlayBar({
     return ratio * effectiveDuration;
   }
 
-  function canSeekTo(el: HTMLAudioElement, target: number, durHint = 0): boolean {
-    if (el.readyState < 1 || el.seekable.length === 0) return false;
-    const seekableEnd = el.seekable.end(el.seekable.length - 1);
-    if (!Number.isFinite(seekableEnd) || seekableEnd <= 0) return false;
+  function canSeekTo(el: HTMLAudioElement, _target: number, durHint = 0): boolean {
+    if (el.readyState < 1) return false;
+    if (el.seekable.length > 0) return true;
     const knownDur = (Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0) || durHint;
-    if (knownDur > 0 && target > seekableEnd + 1 && seekableEnd < knownDur * 0.9) {
-      return false;
-    }
-    return true;
+    return knownDur > 0;
   }
 
   function applyPendingSeek(el: HTMLAudioElement) {
