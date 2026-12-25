@@ -151,19 +151,22 @@ export default function PwaSetup() {
     <div
       role="status"
       aria-live="polite"
-      style={{ top: 'calc(env(safe-area-inset-top) + 12px)' }}
-      className="fixed inset-x-0 z-[90] flex justify-center px-4 pointer-events-none"
+      style={{ top: 'max(12px, calc(env(safe-area-inset-top) + 8px))' }}
+      className="pointer-events-none fixed inset-x-0 z-[90] flex justify-center px-3"
     >
-      <div className="oto-glass pointer-events-auto flex items-center gap-3 rounded-full border border-white/15 bg-[#1f1f24]/92 py-1.5 pl-4 pr-2 text-xs text-white shadow-xl backdrop-blur-xl">
+      <div
+        className="oto-glass pointer-events-auto flex max-w-[calc(100vw-24px)] items-center gap-2.5 rounded-full border border-white/15 bg-[#1f1f24]/92 py-1.5 pl-3.5 pr-1.5 text-xs text-white shadow-xl backdrop-blur-xl"
+        style={{ animation: 'oto-menu-in 260ms cubic-bezier(0.32, 0.72, 0, 1) both' }}
+      >
         <span className="size-2 shrink-0 rounded-full bg-[var(--tint)]" />
-        <span className="font-medium">
-          {zh ? '发现新版本，更新后体验最新功能' : 'New version available'}
+        <span className="min-w-0 truncate font-medium">
+          {zh ? '发现新版本' : 'New version available'}
         </span>
         <button
           type="button"
           disabled={updating}
           onClick={() => void applyUpdate()}
-          className="press rounded-full bg-[var(--tint)] px-3 py-1 text-[11.5px] font-semibold text-white hover:brightness-110 disabled:opacity-60"
+          className="press shrink-0 whitespace-nowrap rounded-full bg-[var(--tint)] px-3 py-1 text-[11.5px] font-semibold text-white hover:brightness-110 disabled:opacity-60"
         >
           {updating ? (zh ? '更新中…' : 'Updating…') : zh ? '立即更新' : 'Update'}
         </button>
@@ -171,7 +174,7 @@ export default function PwaSetup() {
           type="button"
           onClick={() => setUpdateAvailable(false)}
           aria-label={zh ? '稍后' : 'Dismiss'}
-          className="grid size-6 place-items-center rounded-full text-white/55 hover:bg-white/10 hover:text-white"
+          className="grid size-6 shrink-0 place-items-center rounded-full text-white/55 hover:bg-white/10 hover:text-white"
         >
           ×
         </button>
