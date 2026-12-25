@@ -793,8 +793,11 @@ export default function FullscreenPlayer({
             </div>
 
             <div
-              className="no-scrollbar flex-1 overflow-y-auto py-6"
-              style={{ maskImage: "linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%)" }}
+              className="no-scrollbar -mx-6 flex-1 overflow-y-auto px-6 py-6"
+              style={{
+                maskImage: "linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%)",
+                WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%)",
+              }}
             >
               <div className="mb-3 flex items-center justify-end gap-1.5">
                 <button
