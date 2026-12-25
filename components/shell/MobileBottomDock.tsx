@@ -361,7 +361,10 @@ function MobileBottomDock({
       >
         {/* Floating Mini-Player Pill */}
         {song && (
-          <div className="oto-glass pointer-events-auto relative flex h-[54px] w-full min-w-0 max-w-full items-center gap-2.5 overflow-hidden rounded-full pl-2.5 pr-3">
+          <div
+            data-tour="mobile-player"
+            className="oto-glass pointer-events-auto relative flex h-[54px] w-full min-w-0 max-w-full items-center gap-2.5 overflow-hidden rounded-full pl-2.5 pr-3"
+          >
             <button
               type="button"
               onTouchStart={onPillTouchStart}

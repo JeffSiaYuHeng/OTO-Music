@@ -121,7 +121,7 @@ export default function UserGuideModal({
       },
       {
         id: "player",
-        selectors: ['[data-tour="playbar-controls"]', '[data-tour="mobile-home"]'],
+        selectors: ['[data-tour="playbar-controls"]', '[data-tour="mobile-player"]', '[data-tour="mobile-home"]'],
         icon: PlayCircle,
         color: "bg-emerald-500/20 text-emerald-400",
         titleZh: "播放控制、歌词与多设备",
@@ -194,7 +194,7 @@ export default function UserGuideModal({
 
   const pad = 6;
   const isMobile = viewport.w < 768;
-  const cardWidth = isMobile ? Math.min(336, viewport.w - 32) : 348;
+  const cardWidth = isMobile ? Math.min(380, viewport.w - 32) : 348;
 
   // Compute smart card position so it never clips off-screen on desktop or mobile
   const cardStyle: CSSProperties = (() => {
@@ -207,14 +207,25 @@ export default function UserGuideModal({
       };
     }
 
+    // Mobile: always center card horizontally with symmetric 16px margins
+    if (isMobile) {
+      const left = Math.round((viewport.w - cardWidth) / 2);
+      if (rect.top > viewport.h * 0.5) {
+        const bottom = Math.max(16, viewport.h - rect.top + 18);
+        return { bottom, left, width: cardWidth };
+      }
+      const top = Math.min(rect.top + rect.height + 18, viewport.h - 280);
+      return { top, left, width: cardWidth };
+    }
+
     // Desktop sidebar target (left side) -> place card to the right of sidebar
-    if (!isMobile && rect.left < 280 && rect.width < 280) {
+    if (rect.left < 280 && rect.width < 280) {
       const left = Math.min(rect.left + rect.width + 18, viewport.w - cardWidth - 16);
       const top = Math.max(16, Math.min(rect.top - 8, viewport.h - 270));
       return { top, left, width: cardWidth };
     }
 
-    // Bottom target (Mobile dock or Desktop PlayBar) -> place card above target
+    // Desktop bottom target (PlayBar) -> place card above target
     if (rect.top > viewport.h * 0.55) {
       const bottom = Math.max(16, viewport.h - rect.top + 18);
       const idealLeft = rect.left + rect.width / 2 - cardWidth / 2;
