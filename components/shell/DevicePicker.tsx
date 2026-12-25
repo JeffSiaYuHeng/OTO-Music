@@ -114,6 +114,7 @@ export default function DevicePicker({
             <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/45">
               Playing on
             </p>
+            <div className="space-y-1">
             {devices.map((device) => {
               const isActive = device.id === activeId;
               const isSelf = device.id === deviceId;
@@ -145,6 +146,7 @@ export default function DevicePicker({
                 </button>
               );
             })}
+            </div>
             {isThisDevice ? null : (
               <p className="mt-1 border-t border-white/10 px-3 py-2 text-[10.5px] leading-snug text-white/45">
                 This device is a remote. Audio plays on the device marked above.
@@ -173,7 +175,7 @@ export default function DevicePicker({
             ? `press grid size-10 place-items-center rounded-full transition-colors ${
                 open || !isThisDevice ? 'bg-white/20 text-[var(--tint-text)]' : 'text-white/75 hover:bg-white/10 hover:text-white'
               }`
-            : "group/dev press flex items-center gap-1 rounded-full px-2 py-1.5 text-[11px] font-medium text-white/75 transition-all duration-200 hover:bg-white/10 hover:text-white"
+            : "group/dev press flex items-center rounded-full px-2.5 py-1.5 text-[11px] font-medium text-white/75 transition-all duration-200 hover:bg-white/10 hover:text-white"
         }
       >
         <DeviceIcon
@@ -186,15 +188,15 @@ export default function DevicePicker({
             <span
               className={`hidden overflow-hidden whitespace-nowrap transition-all duration-200 sm:inline-block ${
                 open
-                  ? 'max-w-[100px] pl-0.5 opacity-100'
-                  : 'max-w-0 opacity-0 group-hover/dev:max-w-[100px] group-hover/dev:pl-0.5 group-hover/dev:opacity-100'
+                  ? 'ml-1.5 mr-1 max-w-[110px] opacity-100'
+                  : 'ml-0 mr-0 max-w-0 opacity-0 group-hover/dev:ml-1.5 group-hover/dev:mr-1 group-hover/dev:max-w-[110px] group-hover/dev:opacity-100'
               }`}
             >
               {active?.name ?? 'This device'}
             </span>
             <CaretDown
               weight="light"
-              className={`size-2.5 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+              className={`ml-1 size-2.5 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
             />
           </>
         )}
