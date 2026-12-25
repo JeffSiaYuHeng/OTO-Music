@@ -600,7 +600,7 @@ export default function FullscreenPlayer({
             alt=""
             aria-hidden
             decoding="async"
-            className="absolute left-1/3 top-1/3 h-1/3 w-1/3 object-cover opacity-90 blur-[26px] saturate-[2.05] brightness-[0.68] will-change-transform"
+            className="absolute left-1/4 top-1/4 h-1/2 w-1/2 object-cover opacity-90 blur-[26px] saturate-[2.05] brightness-[0.68] will-change-transform"
             style={{
               animation: "oto-ambient-drift-a 26s ease-in-out infinite alternate",
               animationPlayState: isDragging ? "paused" : "running",
@@ -612,7 +612,7 @@ export default function FullscreenPlayer({
             alt=""
             aria-hidden
             decoding="async"
-            className="absolute left-1/3 top-1/3 h-1/3 w-1/3 object-cover opacity-55 blur-[32px] saturate-[2.05] brightness-[0.58] will-change-transform"
+            className="absolute left-1/4 top-1/4 h-1/2 w-1/2 object-cover opacity-55 blur-[32px] saturate-[2.05] brightness-[0.58] will-change-transform"
             style={{
               animation: "oto-ambient-drift-b 32s ease-in-out infinite alternate",
               animationPlayState: isDragging ? "paused" : "running",
@@ -674,7 +674,7 @@ export default function FullscreenPlayer({
             style={{ animation: "oto-track-swap 340ms cubic-bezier(0.32, 0.72, 0, 1) both" }}
           >
             <div
-              className="mx-auto aspect-square w-full max-w-[310px] overflow-hidden rounded-[18px] bg-white/10"
+              className="mx-auto aspect-square w-full max-w-[min(310px,36vh)] overflow-hidden rounded-[18px] bg-white/10"
               style={{
                 transform: playing ? "scale(1)" : "scale(0.82)",
                 boxShadow: playing
@@ -792,13 +792,7 @@ export default function FullscreenPlayer({
               </div>
             </div>
 
-            <div
-              className="no-scrollbar -mx-6 flex-1 overflow-y-auto px-6 py-6"
-              style={{
-                maskImage: "linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%)",
-                WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%)",
-              }}
-            >
+            <div className="no-scrollbar -mx-6 flex-1 overflow-y-auto px-6 py-4">
               <div className="mb-3 flex items-center justify-end gap-1.5">
                 <button
                   type="button"
@@ -1475,8 +1469,8 @@ export default function FullscreenPlayer({
         </div>
       )}
 
-      {/* ==================== DESKTOP LAYOUT (>= 768px) ==================== */}
-      <div className="relative z-10 hidden items-center justify-end px-7 pt-6 md:flex">
+      {/* ==================== DESKTOP LAYOUT (>= 768px, also adapts cleanly to phone landscape) ==================== */}
+      <div className="relative z-10 hidden items-center justify-end px-7 pt-6 [@media(max-height:540px)]:px-5 [@media(max-height:540px)]:pt-2 md:flex">
         <button
           type="button"
           onClick={requestClose}
@@ -1488,13 +1482,13 @@ export default function FullscreenPlayer({
         </button>
       </div>
 
-      <div className="relative z-10 mx-auto hidden min-h-0 w-full max-w-[1220px] flex-1 flex-row items-center gap-16 px-14 py-6 md:flex">
-        <div key={`desk-art-${song.id}`} className="flex w-full max-w-[360px] shrink-0 flex-col" style={{ animation: "oto-track-swap 340ms cubic-bezier(0.32, 0.72, 0, 1) both" }}>
+      <div className="relative z-10 mx-auto hidden min-h-0 w-full max-w-[1220px] flex-1 flex-row items-center gap-16 px-14 py-6 [@media(max-height:540px)]:gap-8 [@media(max-height:540px)]:px-8 [@media(max-height:540px)]:py-1 md:flex">
+        <div key={`desk-art-${song.id}`} className="flex w-full max-w-[360px] shrink-0 flex-col [@media(max-height:540px)]:max-w-[240px]" style={{ animation: "oto-track-swap 340ms cubic-bezier(0.32, 0.72, 0, 1) both" }}>
           <TiltCover
             baseScale={playing ? 1 : 0.82}
-            hoverScale={1.06}
-            maxTilt={7}
-            className="mx-auto aspect-square w-full overflow-hidden rounded-[16px] bg-white/10"
+            hoverScale={1}
+            maxTilt={4.5}
+            className="mx-auto aspect-square w-full overflow-hidden rounded-[16px] bg-white/10 [@media(max-height:540px)]:max-w-[156px]"
             style={{
               boxShadow: playing
                 ? "0 28px 72px rgba(0, 0, 0, 0.62)"
@@ -1509,7 +1503,7 @@ export default function FullscreenPlayer({
             )}
           </TiltCover>
 
-          <div className="mt-6 flex items-center justify-between gap-3">
+          <div className="mt-6 flex items-center justify-between gap-3 [@media(max-height:540px)]:mt-2.5">
             <div className="min-w-0 flex-1">
               <h2 className="truncate text-[20px] font-bold tracking-tight text-white">{song.title}</h2>
               <p className="mt-0.5 flex items-center gap-1 truncate text-[15px] text-white/70">
@@ -1694,7 +1688,7 @@ export default function FullscreenPlayer({
                   <span className={loadingLyrics ? "animate-spin" : ""}>↻</span>
                 </button>
               </div>
-              <div className="no-scrollbar flex-1 overflow-y-auto py-12 pr-2" style={{ maskImage: "linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)" }}>
+              <div className="no-scrollbar flex-1 overflow-y-auto py-8 pr-2 [@media(max-height:540px)]:py-3">
               {loadingLyrics ? (
                 <div className="space-y-6 py-12">
                   <div className="h-8 w-3/4 animate-pulse rounded-lg bg-white/12" />
