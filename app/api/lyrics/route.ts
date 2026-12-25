@@ -7,6 +7,7 @@ import {
   cleanTitleForSearch,
   isDistinctiveTitle,
   scoreLyricCandidate,
+  toSimplifiedCjk,
 } from "@/src/library/lyrics-match";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -24,11 +25,11 @@ interface LyricsPayload {
   synced: boolean;
   lines: LyricLine[];
   plain: string;
-  source: "local" | "lrclib" | "netease" | "none";
+  source: "local" | "lrclib" | "netease" | "kugou" | "none";
   cachedAt?: number;
 }
 
-const LYRICS_CACHE_VERSION = 2;
+const LYRICS_CACHE_VERSION = 3;
 const CACHE_DIR = path.join(process.cwd(), ".cache", "lyrics");
 const NEGATIVE_CACHE_TTL_MS = 10 * 60 * 1000; // Retry misses after 10 minutes instead of caching forever
 
@@ -161,10 +162,14 @@ async function fetchFromLrclib(
     }
   }
 
-  // 2. Fuzzy search across cleaned title + artist variants (up to 3 variants)
+  // 2. Fuzzy search across cleaned title (+ Simplified CJK variant) & artist variants
+  const simpTitle = toSimplifiedCjk(cleanTitle);
   const queries: string[] = [];
   for (const artist of artistCandidates.slice(0, 3)) {
     queries.push(`${cleanTitle} ${artist}`.trim());
+  }
+  if (simpTitle !== cleanTitle && primaryArtist) {
+    queries.push(`${simpTitle} ${toSimplifiedCjk(primaryArtist)}`.trim());
   }
   if (rawTitle !== cleanTitle && primaryArtist) {
     queries.push(`${rawTitle} ${primaryArtist}`.trim());
@@ -246,12 +251,16 @@ async function fetchFromNetease(
     Referer: "https://music.163.com/",
   };
 
+  const simpTitle = toSimplifiedCjk(cleanTitle);
   const queries: Array<{ q: string; strict: boolean }> = [];
   for (const a of artistCandidates.slice(0, 2)) {
     queries.push({ q: `${cleanTitle} ${a}`.trim(), strict: false });
   }
+  if (simpTitle !== cleanTitle && artistCandidates[0]) {
+    queries.push({ q: `${simpTitle} ${toSimplifiedCjk(artistCandidates[0])}`.trim(), strict: false });
+  }
   if (isDistinctiveTitle(cleanTitle)) {
-    queries.push({ q: cleanTitle, strict: true });
+    queries.push({ q: simpTitle, strict: true });
   }
 
   for (const { q, strict } of queries) {
@@ -290,6 +299,88 @@ async function fetchFromNetease(
     } catch {
       // try next query
     }
+  }
+  return null;
+}
+
+interface KugouSongItem {
+  songname?: string;
+  singername?: string;
+  duration?: number;
+  hash?: string;
+}
+
+async function fetchFromKugou(
+  cleanTitle: string,
+  artistCandidates: string[],
+  duration: number,
+): Promise<LyricsPayload | null> {
+  const headers = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  };
+  const simpTitle = toSimplifiedCjk(cleanTitle);
+  const primaryArtist = toSimplifiedCjk(artistCandidates[0] ?? "");
+  const keyword = primaryArtist ? `${simpTitle} ${primaryArtist}`.trim() : simpTitle;
+
+  try {
+    const sRes = await fetch(
+      `https://mobileservice.kugou.com/api/v3/search/song?format=json&keyword=${encodeURIComponent(keyword)}&page=1&pagesize=5`,
+      { headers, signal: AbortSignal.timeout(4500) },
+    );
+    if (!sRes.ok) return null;
+    const sJson = (await sRes.json()) as { data?: { info?: KugouSongItem[] } };
+    const list = sJson.data?.info;
+    if (!Array.isArray(list) || list.length === 0) return null;
+
+    const ranked: Array<{ item: KugouSongItem; score: number }> = [];
+    for (const item of list) {
+      if (!item.hash) continue;
+      const score = scoreLyricCandidate({
+        candidateTitle: item.songname,
+        candidateArtist: item.singername,
+        candidateDurationSec: item.duration,
+        hasSynced: true,
+        targetCleanTitle: cleanTitle,
+        artistCandidates,
+        targetDurationSec: duration,
+        strictTitleOnly: !primaryArtist,
+      });
+      if (score >= 0) ranked.push({ item, score });
+    }
+    ranked.sort((a, b) => b.score - a.score);
+
+    for (const { item } of ranked.slice(0, 2)) {
+      const durMs = Math.round((item.duration || duration || 180) * 1000);
+      const candRes = await fetch(
+        `https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=&duration=${durMs}&hash=${encodeURIComponent(item.hash!)}`,
+        { headers, signal: AbortSignal.timeout(4000) },
+      );
+      if (!candRes.ok) continue;
+      const candJson = (await candRes.json()) as {
+        candidates?: Array<{ id?: string; accesskey?: string }>;
+      };
+      const top = candJson.candidates?.[0];
+      if (!top?.id || !top?.accesskey) continue;
+
+      const dlRes = await fetch(
+        `https://lyrics.kugou.com/download?ver=1&client=pc&id=${encodeURIComponent(top.id)}&accesskey=${encodeURIComponent(top.accesskey)}&fmt=lrc`,
+        { headers, signal: AbortSignal.timeout(4000) },
+      );
+      if (!dlRes.ok) continue;
+      const dlJson = (await dlRes.json()) as { content?: string };
+      if (!dlJson.content) continue;
+      const rawLrc = Buffer.from(dlJson.content, "base64").toString("utf-8");
+      const lines = parseLrc(rawLrc);
+      if (lines.length > 0) {
+        return { synced: true, lines, plain: rawLrc, source: "kugou" };
+      }
+      const plainLines = toPlainLines(rawLrc);
+      if (plainLines.length > 0) {
+        return { synced: false, lines: plainLines, plain: rawLrc, source: "kugou" };
+      }
+    }
+  } catch {
+    // ignore
   }
   return null;
 }
@@ -337,10 +428,25 @@ export async function GET(req: Request) {
   const cleanTitle = cleanTitleForSearch(title);
   const artistCandidates = buildArtistCandidates(artist);
 
-  const result: LyricsPayload =
-    (await fetchFromLrclib(title, cleanTitle, artistCandidates, album, duration)) ??
-    (await fetchFromNetease(cleanTitle, artistCandidates, duration)) ??
-    { synced: false, lines: [], plain: "", source: "none", cachedAt: Date.now() };
+  let result: LyricsPayload | null = await fetchFromLrclib(
+    title,
+    cleanTitle,
+    artistCandidates,
+    album,
+    duration,
+  );
+  // Don't short-circuit on unsynced plain lyrics; prefer a synced match if available
+  if (!result || !result.synced) {
+    const netease = await fetchFromNetease(cleanTitle, artistCandidates, duration);
+    if (netease && (netease.synced || !result)) result = netease;
+  }
+  if (!result || !result.synced) {
+    const kugou = await fetchFromKugou(cleanTitle, artistCandidates, duration);
+    if (kugou && (kugou.synced || !result)) result = kugou;
+  }
+  if (!result) {
+    result = { synced: false, lines: [], plain: "", source: "none", cachedAt: Date.now() };
+  }
 
   try {
     await fs.mkdir(CACHE_DIR, { recursive: true });

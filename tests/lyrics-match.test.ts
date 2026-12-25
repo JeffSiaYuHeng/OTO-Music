@@ -43,3 +43,17 @@ test('scoreLyricCandidate accepts exact title and artist match with close durati
   });
   assert.ok(score >= 65);
 });
+
+test('scoreLyricCandidate matches Traditional Chinese track against Simplified Chinese lyrics', () => {
+  const score = scoreLyricCandidate({
+    candidateTitle: '修炼爱情',
+    candidateArtist: '林俊杰',
+    candidateDurationSec: 287,
+    hasSynced: true,
+    targetCleanTitle: '修煉愛情',
+    artistCandidates: buildArtistCandidates('林俊傑'),
+    targetDurationSec: 287,
+    strictTitleOnly: false,
+  });
+  assert.ok(score >= 90);
+});
