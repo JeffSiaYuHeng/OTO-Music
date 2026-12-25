@@ -553,6 +553,12 @@ export default function PlayBar({
     return false;
   };
 
+  const withCacheBust = (src: string, key: string, val: number): string => {
+    if (src.startsWith("blob:") || src.startsWith("data:")) return src;
+    const sep = src.includes("?") ? "&" : "?";
+    return `${src}${sep}${key}=${val}`;
+  };
+
   const recoverStalledAudio = (el: HTMLAudioElement) => {
     const cur = stateRef.current.song;
     if (!cur || !isActiveRef.current || el !== audioRef.current) return;
@@ -564,32 +570,42 @@ export default function PlayBar({
     stallRecoverCountRef.current += 1;
     const resumeAt = el.currentTime > 0.5 ? el.currentTime : progressRef.current;
     if (resumeAt > 0.5) pendingSeekRef.current = resumeAt;
-    const sep = cur.src.includes("?") ? "&" : "?";
-    el.src = `${cur.src}${sep}_recover=${stallRecoverCountRef.current}`;
+    el.src = withCacheBust(cur.src, "_recover", stallRecoverCountRef.current);
     el.load();
-    void el
-      .play()
-      .then(() => {
-        setPlaying(true);
-        setPlaybackState("playing");
-      })
-      .catch(() => {
-        setPlaying(false);
-        setPlaybackState("paused");
-      });
+    // Wait briefly for metadata/seek before starting playback so audio never restarts from 0:00
+    const startAfterSeek = () => {
+      if (audioRef.current !== el || stateRef.current.song?.id !== cur.id) return;
+      applyPendingSeek(el);
+      void el
+        .play()
+        .then(() => {
+          applyPendingSeek(el);
+          setPlaying(true);
+          setPlaybackState("playing");
+        })
+        .catch(() => {
+          setPlaying(false);
+          setPlaybackState("paused");
+        });
+    };
+    if (el.readyState >= 1) {
+      startAfterSeek();
+    } else {
+      el.addEventListener("loadedmetadata", startAfterSeek, { once: true });
+    }
   };
 
   const scheduleStallRecovery = (el: HTMLAudioElement, delayMs: number) => {
     if (stallTimerRef.current || el !== audioRef.current || !isActiveRef.current || el.paused) return;
     if (stallRecoverCountRef.current >= 3) return;
-    if (hasBufferedAhead(el)) return;
+    if (el.readyState >= 3 || hasBufferedAhead(el)) return;
     const timeAtSchedule = el.currentTime;
     stallTimerRef.current = setTimeout(() => {
       stallTimerRef.current = null;
       const activeEl = audioRef.current;
       if (!activeEl || activeEl !== el || activeEl.paused || activeEl.ended) return;
       if (activeEl.readyState >= 3 || hasBufferedAhead(activeEl)) return;
-      if (Math.abs(activeEl.currentTime - timeAtSchedule) > 0.5) return;
+      if (Math.abs(activeEl.currentTime - timeAtSchedule) > 0.25) return;
       recoverStalledAudio(activeEl);
     }, delayMs);
   };
@@ -1077,8 +1093,7 @@ export default function PlayBar({
         .catch(() => {
           if (song.src) {
             if (progressRef.current > 0.5) pendingSeekRef.current = progressRef.current;
-            const sep = song.src.includes("?") ? "&" : "?";
-            audio.src = `${song.src}${sep}_resume=1`;
+            audio.src = withCacheBust(song.src, "_resume", 1);
             audio.load();
             void audio
               .play()
@@ -1167,11 +1182,16 @@ export default function PlayBar({
     if (pendingSeekRef.current === null) return;
     const target = pendingSeekRef.current;
     if (!canSeekTo(el, target, effectiveDuration)) return;
-    pendingSeekRef.current = null;
     try {
-      seekLockUntilRef.current = performance.now() + 1500;
       el.currentTime = target;
-      setProgress(target);
+      // Verify browser didn't silently clamp currentTime back to 0 before seekable range loaded
+      if (Math.abs(el.currentTime - target) <= 2.5 || target <= 2.5) {
+        pendingSeekRef.current = null;
+        seekLockUntilRef.current = performance.now() + 1200;
+        setProgress(el.currentTime);
+      } else {
+        pendingSeekRef.current = target;
+      }
     } catch {
       pendingSeekRef.current = target;
     }
@@ -1260,12 +1280,15 @@ export default function PlayBar({
           onWaiting={(e) => {
             const el = e.currentTarget;
             if (el !== audioRef.current || el.paused) return;
-            scheduleStallRecovery(el, 8000);
+            scheduleStallRecovery(el, 10000);
           }}
           onStalled={(e) => {
             const el = e.currentTarget;
             if (el !== audioRef.current || el.paused) return;
-            scheduleStallRecovery(el, 8000);
+            // `stalled` fires whenever the browser pauses network prefetch; only recover if buffer is genuinely empty
+            if (el.readyState < 3 && !hasBufferedAhead(el)) {
+              scheduleStallRecovery(el, 10000);
+            }
           }}
           onPause={(e) => {
             const el = e.currentTarget;
@@ -1362,10 +1385,21 @@ export default function PlayBar({
               const audio = audioRef.current;
               if (!audio || stateRef.current.song?.id !== cur.id) return;
               if (resumeAt > 1) pendingSeekRef.current = resumeAt;
-              const sep = cur.src.includes("?") ? "&" : "?";
-              audio.src = `${cur.src}${sep}_retry=${retryCountRef.current}`;
+              audio.src = withCacheBust(cur.src, "_retry", retryCountRef.current);
               audio.load();
-              void audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+              const startAfterSeek = () => {
+                if (audioRef.current !== audio || stateRef.current.song?.id !== cur.id) return;
+                applyPendingSeek(audio);
+                void audio.play().then(() => {
+                  applyPendingSeek(audio);
+                  setPlaying(true);
+                }).catch(() => setPlaying(false));
+              };
+              if (audio.readyState >= 1) {
+                startAfterSeek();
+              } else {
+                audio.addEventListener("loadedmetadata", startAfterSeek, { once: true });
+              }
             }, 600 * retryCountRef.current);
           }}
           onEnded={(e) => {
